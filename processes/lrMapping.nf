@@ -22,8 +22,11 @@ process longReadMapping {
     minimap2 --MD -x \${minimap_preset} -t ${task.cpus} --secondary=no -L -a ${params.genomes_folder}/${genome}.fa.gz ${fastq} > "${file_name}.tmp.bam"
     echoerr "Mapping done"
 
-    echoerr "Sorting BAM"
-    samtools sort -T ${params.TMPDIR} --threads ${task.cpus} -m 2G "${file_name}.tmp.bam" -o "${file_name}.bam"
+    echoerr "Filtering and Sorting BAM"
+    samtools view -H ${file_name}.tmp.bam > ${file_name}.sam
+    samtools view -F 256 -F4 -F 2048 ${file_name}.tmp.bam >> ${file_name}.sam
+
+    samtools sort -T ${params.TMPDIR} --threads ${task.cpus} -m 2G "${file_name}.sam" -o "${file_name}.bam"
     samtools index "${file_name}.bam"
     echoerr "Done sorting BAM"
     """
@@ -233,7 +236,7 @@ process checkOnlyOneHit {
 
     if [ \$count -gt 0 ]; then 
         echo "\$count duplicate read IDs found"
-        #exit 1;
+        exit 1;
     fi
    """
 }
@@ -258,6 +261,7 @@ process readBamToBed {
 
 process readBedToGff {
     tag { file_name }
+    
     input:
     tuple val(file_name), path(bed_file)
 

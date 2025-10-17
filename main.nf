@@ -76,6 +76,12 @@ workflow {
     plotfiles = plotfiles.concat(lrMapping.out.plot_biotype_stats)
     
     srMapping(fastq_ch.map{ file_name, _fastq, genome, _tech -> tuple(file_name, genome) })
+    short_reads_index = srMapping.out.index
+    hiSeqMapping = srMapping.out.hiSeqMapping
+
+    tmpstatsfile = tmpstatsfile.concat(srMapping.out.hiSeqMapping_stats).concat(srMapping.out.canonical_introns_list).concat(srMapping.out.canonical_introns_stats)
+    statfiles = statfiles.concat(srMapping.out.hiSeqMapping_stats_agg).concat(srMapping.out.canonical_agg)
+    plotfiles = plotfiles.concat(srMapping.out.hiSeqMapping_stats_plt).concat(srMapping.out.canonical_plot)
 
     publish:
     qc = qcfiles
@@ -90,6 +96,8 @@ workflow {
     long_reads_bed = lr_bed
     long_reads_gff = lr_gffs
     btp = biotype_class
+    idx = short_reads_index
+    short_reads_mappings = hiSeqMapping
 }
 //.findAll { it != null }
 
@@ -129,5 +137,11 @@ output {
     }
     btp {
         path { _btp -> "${params.longmappingsdir}/reads2biotypes/" }
+    }
+    idx {
+        path { _idx -> "${params.genomes_folder}/STARshort_indices/${params.genome}/"}
+    }
+    short_reads_mappings {
+        path { _srm -> "${params.mappingsdir}/shortReadMappings/" }
     }
 }
