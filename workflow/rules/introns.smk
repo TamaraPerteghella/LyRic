@@ -1,8 +1,8 @@
 rule makeIntrons:
     input:
-        "output/mappings/readBedToGff/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.gff.gz",
+        "output/mappings/readBedToGff/{sample}.gff.gz",
     output:
-        "output/mappings/makeIntrons/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.introns.gff.gz",
+        "output/mappings/makeIntrons/{sample}.introns.gff.gz",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -13,19 +13,19 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getIntronMotif:
     input:
-        introns="output/mappings/makeIntrons/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.introns.gff.gz",
+        introns="output/mappings/makeIntrons/{sample}.introns.gff.gz",
         genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
+        + sampleAnnotDict[wildcards.sample]["genome"]
         + ".sorted.fa",
     output:
-        gff="output/mappings/getIntronMotif/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.introns.gff.gz",
-        tsv="output/mappings/getIntronMotif/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.transcripts.tsv.gz",
+        gff="output/mappings/getIntronMotif/{sample}.introns.gff.gz",
+        tsv="output/mappings/getIntronMotif/{sample}.transcripts.tsv.gz",
     conda:
         "../envs/perl_env.yml"
     shell:
         """
 uuid=$(uuidgen)
-#mkdir -p {TMPDIR}/$uuid
+mkdir -p {TMPDIR}/$uuid
 
 zcat {input.introns} | grep -vP "^ERCC"| extract_intron_strand_motif.pl - {input.genome} {TMPDIR}/$uuid/$(basename {output.gff} .introns.gff.gz)
 
@@ -36,9 +36,9 @@ mv {TMPDIR}/$uuid/* $(dirname {output.gff})
 
 rule getGencodeSpliceJunctions:
     input:
-        lambda wildcards: GENOMETOANNOTGTF[CAPDESIGNTOGENOME[wildcards.capDesign]],
+        lambda wildcards: GENOMETOANNOTGTF[wildcards.genome],
     output:
-        "output/annotations/spliceJunctions/{capDesign}.gencode.spliceJunctions.list",
+        "output/annotations/spliceJunctions/{genome}.gencode.spliceJunctions.list",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -49,9 +49,9 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getClsSpliceJunctions:
     input:
-        "output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-spliced.endSupport-all.gff.gz",
+        "output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-spliced.endSupport-all.gff.gz",
     output:
-        "output/mappings/mergedReads/spliceJunctions/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.spliceJunctions.list",
+        "output/mappings/mergedReads/spliceJunctions/{sample}.tmerge.min{minReadSupport}reads.spliceJunctions.list",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -62,11 +62,13 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getCompareClsGencodeSJsStats:
     input:
-        gencodeSJs="output/annotations/spliceJunctions/{capDesign}.gencode.spliceJunctions.list",
-        clsSJs="output/mappings/mergedReads/spliceJunctions/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.spliceJunctions.list",
+        gencodeSJs=lambda wildcards: "output/annotations/spliceJunctions/"
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".gencode.spliceJunctions.list",
+        clsSJs="output/mappings/mergedReads/spliceJunctions/{sample}.tmerge.min{minReadSupport}reads.spliceJunctions.list",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
@@ -74,7 +76,7 @@ uuidTmpOut=$(uuidgen)
 clsSJs=$(cat {input.clsSJs} | wc -l)
 commonSJs=$(comm -1 -2 {input.gencodeSJs} {input.clsSJs} | wc -l)
 novelSJs=$(comm -1 -3 {input.gencodeSJs} {input.clsSJs} | wc -l)
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$clsSJs\t$commonSJs\t$novelSJs"  > {TMPDIR}/$uuidTmpOut
+echo -e "{wildcards.sample}\t$clsSJs\t$commonSJs\t$novelSJs"  > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -83,12 +85,8 @@ rule aggCompareClsGencodeSJsStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats.tsv",
+            sample=SAMPLES,
             minReadSupport=wildcards.minReadSupport,
         ),
     output:
@@ -97,8 +95,8 @@ rule aggCompareClsGencodeSJsStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
-cat {input} | awk '{{ print $1"\t"$2"\t"$3"\t"$4"\tcommon\t"$6"\t"$6/$5"\n"$1"\t"$2"\t"$3"\t"$4"\tnovel\t"$7"\t"$7/$5}}' | sort -T {TMPDIR}    >> {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
+cat {input} | awk '{{ print $1"\tcommon\t"$3"\t"$3/$2"\n"$1"\tnovel\t"$4"\t"$4/$2}}' | sort -T {TMPDIR}    >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -110,17 +108,12 @@ rule plotCompareClsGencodeSJsStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "tmerge.vs.Gencode.SJs.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats"
+            + "tmerge.vs.Gencode.SJs.stats/{plotUnit}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave

@@ -58,14 +58,14 @@ mv {TMPDIR}/$uuid {output}
 
 rule makeGencodePartition:
     input:
-        gtf=lambda wildcards: GENOMETOANNOTGTF[CAPDESIGNTOGENOME[wildcards.capDesign]],
+        gtf=lambda wildcards: GENOMETOANNOTGTF[wildcards.genome],
         genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
+        + wildcards.genome
         + ".sorted.genome",
     conda:
         "../envs/xtools_env.yml"
     output:
-        "output/annotations/{capDesign}.partition.gff",
+        "output/annotations/{genome}.partition.gff",
     shell:
         """
 
@@ -83,9 +83,9 @@ fi
 
 rule makeSirvGff:
     input:
-        lambda wildcards: GENOMETOANNOTGTF[CAPDESIGNTOGENOME[wildcards.capDesign]],
+        lambda wildcards: GENOMETOANNOTGTF[wildcards.genome],
     output:
-        "output/annotations/{capDesign}.SIRVs.gff",
+        "output/annotations/{genome}.SIRVs.gff",
     shell:
         """
 cat {input} | awk '$1 ~ /SIRV/' | sortgff > {output}
@@ -95,9 +95,9 @@ cat {input} | awk '$1 ~ /SIRV/' | sortgff > {output}
 
 rule makeGencodeBed:
     input:
-        lambda wildcards: GENOMETOANNOTGTF[CAPDESIGNTOGENOME[wildcards.capDesign]],
+        lambda wildcards: GENOMETOANNOTGTF[wildcards.genome],
     output:
-        "output/annotations/{capDesign}.bed",
+        "output/annotations/{genome}.bed",
     shell:
         """
 cat {input} | gff2bed_full.pl - |sortbed > {output}
@@ -106,9 +106,9 @@ cat {input} | gff2bed_full.pl - |sortbed > {output}
 
 rule simplifyGencode:
     input:
-        lambda wildcards: GENOMETOANNOTGTF[CAPDESIGNTOGENOME[wildcards.capDesign]],
+        lambda wildcards: GENOMETOANNOTGTF[wildcards.genome],
     output:
-        "output/annotations/simplified/{capDesign}.gencode.simplified_biotypes.gtf",
+        "output/annotations/simplified/{genome}.gencode.simplified_biotypes.gtf",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -119,9 +119,9 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule collapseGencode:
     input:
-        "output/annotations/simplified/{capDesign}.gencode.simplified_biotypes.gtf",
+        "output/annotations/simplified/{genome}.gencode.simplified_biotypes.gtf",
     output:
-        "output/annotations/simplified/{capDesign}.gencode.collapsed.simplified_biotypes.gtf",
+        "output/annotations/simplified/{genome}.gencode.collapsed.simplified_biotypes.gtf",
     threads: 1
     conda:
         "../envs/xtools_env.yml"

@@ -1,69 +1,22 @@
 # mapping of long reads:
 rule longReadMapping:
     input:
-        reads=lambda wildcards: expand(
-            DATADIR + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz",
-            filtered_product,
-            techname=wildcards.techname,
-            capDesign=wildcards.capDesign,
-            sizeFrac=wildcards.sizeFrac,
-            sampleRep=wildcards.sampleRep,
-        ),
+        reads=lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
         genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
+        + sampleAnnotDict[wildcards.sample]["genome"]
         + ".sorted.fa",
         qc="output/fastqs/"
-        + "qc/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.dupl.txt",
+        + "qc/{sample}.dupl.txt",
     threads: 12
     params:
-        minimap_preset=lambda wildcards: (
-            "splice"
-            if (
-                sampleAnnotDict[
-                    wildcards.techname
-                    + "_"
-                    + wildcards.capDesign
-                    + "_"
-                    + wildcards.sizeFrac
-                    + "_"
-                    + wildcards.sampleRep
-                ]["seqPlatform"]
-                == "ONT"
-            )
-            else (
-                "splice:hq"
-                if (
-                    sampleAnnotDict[
-                        wildcards.techname
-                        + "_"
-                        + wildcards.capDesign
-                        + "_"
-                        + wildcards.sizeFrac
-                        + "_"
-                        + wildcards.sampleRep
-                    ]["seqPlatform"]
-                    == "pacBioSI"
-                    or sampleAnnotDict[
-                        wildcards.techname
-                        + "_"
-                        + wildcards.capDesign
-                        + "_"
-                        + wildcards.sizeFrac
-                        + "_"
-                        + wildcards.sampleRep
-                    ]["seqPlatform"]
-                    == "pacBioSII"
-                )
-                else None
-            )
-        ),
+        minimap_preset=lambda wildcards: MINIMAP_PRESETS[
+            sampleAnnotDict[wildcards.sample]["tech"].lower()
+        ],
     output:
-        bam="output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
-        bai="output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam.bai",
+        bam="output/mappings/longReadMapping/{sample}.bam",
+        bai="output/mappings/longReadMapping/{sample}.bam.bai",
     conda:
         "../envs/minimap2_env.yml"
-    wildcard_constraints:
-        sizeFrac=r"[0-9-+\.]+",
     shell:
         """
 uuid=$(uuidgen)
@@ -88,9 +41,9 @@ mv {TMPDIR}/$uuidTmpOut.bai {output.bai}
 
 rule makeBigWigs:
     input:
-        "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/mappings/longReadMapping/{sample}.bam",
     output:
-        "output/mappings/longReadMapping/bigWig/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bw",
+        "output/mappings/longReadMapping/bigWig/{sample}.bw",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -103,9 +56,9 @@ mv {TMPDIR}/$uuid.bw {output}
 
 rule bamqc:
     input:
-        "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/mappings/longReadMapping/{sample}.bam",
     output:
-        "output/mappings/longReadMapping/bamqc/{techname}_{capDesign}_{sizeFrac}_{sampleRep}/genome_results.txt",
+        "output/mappings/longReadMapping/bamqc/{sample}/genome_results.txt",
     conda:
         "../envs/qualimap_env.yml"
     shell:
@@ -118,14 +71,14 @@ rule bamqc:
 
 rule getBamqcStats:
     input:
-        "output/mappings/longReadMapping/bamqc/{techname}_{capDesign}_{sizeFrac}_{sampleRep}/genome_results.txt",
+        "output/mappings/longReadMapping/bamqc/{sample}/genome_results.txt",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sequencingError.stats.tsv",
+        + "tmp/{sample}.sequencingError.stats.tsv",
     shell:
         """
 uuid=$(uuidgen)
-qualimapReportToTsv.pl {input}    | cut -f2,3 |grep -v globalErrorRate| sed 's/PerMappedBase//' |awk -v t={wildcards.techname} -v c={wildcards.capDesign} -v si={wildcards.sizeFrac} -v b={wildcards.sampleRep} '{{print t"\t"c"\t"si"\t"b"\t"$1"\t"$2}}' > {TMPDIR}/$uuid
+qualimapReportToTsv.pl {input}    | cut -f2,3 |grep -v globalErrorRate| sed 's/PerMappedBase//' |awk -v t={wildcards.sample} '{{print t"\t"$1"\t"$2}}' > {TMPDIR}/$uuid
 
 mv {TMPDIR}/$uuid {output}
         """
@@ -135,19 +88,15 @@ rule aggBamqcStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sequencingError.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.sequencingError.stats.tsv",
+            sample=SAMPLES,
         ),
     output:
         "output/statsFiles/" + "all.sequencingError.stats.tsv",
     shell:
         """
 uuid=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\terrorCategory\terrorRate" > {TMPDIR}/$uuid
+echo -e "sample_name\terrorCategory\terrorRate" > {TMPDIR}/$uuid
 cat {input} | sort >> {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output}
 
@@ -160,21 +109,16 @@ rule plotBamqcStats:
     output:
         allErrors=returnPlotFilenames(
             "output/plots/"
-            + "sequencingError.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sequencingError.allErrors.stats"
+            + "sequencingError.stats/{plotUnit}.sequencingError.allErrors.stats"
         ),
         deletionsOnly=returnPlotFilenames(
             "output/plots/"
-            + "sequencingError.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sequencingError.deletionsOnly.stats"
+            + "sequencingError.stats/{plotUnit}.sequencingError.deletionsOnly.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -241,148 +185,15 @@ R_SCRIPT
         """
 
 
-rule makeBigWigExonicRegions:
-    input:
-        bam=lambda wildcards: expand(
-            "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
-            filtered_product,
-            techname=wildcards.techname,
-            capDesign=wildcards.capDesign,
-            sizeFrac=wildcards.sizeFrac,
-            sampleRep=wildcards.sampleRep,
-        ),
-        annotGff=lambda wildcards: GENOMETOANNOTGTF[
-            CAPDESIGNTOGENOME[wildcards.capDesign]
-        ],
-    conda:
-        "../envs/xtools_env.yml"
-    output:
-        "output/mappings/longReadMapping/bigWig_exonic/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bw",
-    shell:
-        """
-uuid=$(uuidgen)
-cat {input.annotGff} | awk '$3=="exon"' > {TMPDIR}/$uuid.gff
-bedtools intersect -split -u -a {input.bam} -b {TMPDIR}/$uuid.gff > {TMPDIR}/$uuid.bam
-samtools index {TMPDIR}/$uuid.bam
-
-bamCoverage --normalizeUsing CPM  -b {TMPDIR}/$uuid.bam -o {TMPDIR}/$uuid.bw
-
-mv {TMPDIR}/$uuid.bw {output}
-
-        """
-
-
-rule setupReadProfileMatrix:
-    input:
-        bw=lambda wildcards: expand(
-            "output/mappings/longReadMapping/bigWig_exonic/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bw",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=wildcards.capDesign,
-            sizeFrac=wildcards.sizeFrac,
-            sampleRep=wildcards.sampleRep,
-        ),
-        sampleAnnot=config["SAMPLE_ANNOT"],
-    output:
-        colorList="output/statsFiles/"
-        + "byTech_{capDesign}_{sizeFrac}_{sampleRep}.colors.txt",
-        libraryPrepList="output/statsFiles/"
-        + "byTech_{capDesign}_{sizeFrac}_{sampleRep}.libraryPreps.txt",
-    conda:
-        "../envs/R_env.yml"
-    shell:
-        r"""
-# extract libraryPrep names and matching colors, in the same order as input files
-
-cat << 'R_SCRIPT' > {output.colorList}.r
-library(tidyverse);
-sampleAnnot <- read.table('{input.sampleAnnot}', header=T, as.is=T, sep='\t')
-filesList <- read.table(file('stdin'), header=FALSE, sep=' ');
-colnames(filesList) <- c('sample_name');
-sampleAnnotation_colors = {sampleAnnot_Rpalette}
-
-#convert to dataframe
-sampleAnnotation_colors_df <- setNames(stack(sampleAnnotation_colors$libraryPrep)[2:1], c('libraryPrep','color'))
-print(sampleAnnotation_colors_df)
-
-join1 <- inner_join(filesList, sampleAnnot, by = 'sample_name')
-join2 <- inner_join(join1, sampleAnnotation_colors_df, by='libraryPrep')
-
-print(join1)
-print(join2)
-
-outTable <- select(join2, sample_name, libraryPrep, color)
-write(outTable$libraryPrep, '{output.libraryPrepList}', ncolumns=nrow(outTable))
-write(outTable$color, '{output.colorList}', ncolumns=nrow(outTable))
-R_SCRIPT
-
-echo {input.bw} | xargs -n1 basename | sed 's/\.bw//' | Rscript {output.colorList}.r
-
-        """
-
-
-rule getReadProfileMatrix:
-    input:
-        annot="output/annotations/{capDesign}.bed",
-        bw=lambda wildcards: expand(
-            "output/mappings/longReadMapping/bigWig_exonic/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bw",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=wildcards.capDesign,
-            sizeFrac=wildcards.sizeFrac,
-            sampleRep=wildcards.sampleRep,
-        ),
-        libraryPrepList="output/statsFiles/"
-        + "byTech_{capDesign}_{sizeFrac}_{sampleRep}.libraryPreps.txt",
-    output:
-        matrix="output/statsFiles/"
-        + "byTech_{capDesign}_{sizeFrac}_{sampleRep}.readProfileMatrix.tsv.gz",
-    conda:
-        "../envs/xtools_env.yml"
-    threads: 6
-    shell:
-        """
-uuid=$(uuidgen)
-
-computeMatrix scale-regions -S {input.bw} -R {input.annot} -o {TMPDIR}/$uuid.gz --upstream 1000 --downstream 1000 --sortRegions ascend    --missingDataAsZero --skipZeros --metagene -p {threads} --samplesLabel $(cat {input.libraryPrepList} | perl -ne 'chomp; print')
-
-mv {TMPDIR}/$uuid.gz {output.matrix}
-        """
-
-
-rule plotReadProfileMatrix:
-    input:
-        matrix="output/statsFiles/"
-        + "byTech_{capDesign}_{sizeFrac}_{sampleRep}.readProfileMatrix.tsv.gz",
-        colorList="output/statsFiles/"
-        + "byTech_{capDesign}_{sizeFrac}_{sampleRep}.colors.txt",
-    output:
-        profile="output/plots/"
-        + "readProfile/byTech_{capDesign}_{sizeFrac}_{sampleRep}.readProfile.density.png",
-        heatmap="output/plots/"
-        + "readProfile/byTech_{capDesign}_{sizeFrac}_{sampleRep}.readProfile.heatmap.png",
-    conda:
-        "../envs/xtools_env.yml"
-    shell:
-        """
-
-
-  plotProfile -m {input.matrix} -o {output.profile} --perGroup    --plotType se --yAxisLabel "mean CPM" --regionsLabel '' --colors $(cat {input.colorList} | perl -ne 'chomp; print')
-
-  plotHeatmap -m {input.matrix} -o {output.heatmap} --perGroup    --plotType se --yAxisLabel "mean CPM" --regionsLabel '' --whatToShow 'heatmap and colorbar'
-
-        """
-
-
 rule getMappingStats:
     input:
-        bams="output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
-        fastqs=DATADIR + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz",
+        bams="output/mappings/longReadMapping/{sample}.bam",
+        fastqs=lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
     output:
         basic="output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.mapping.stats.tsv",
+        + "tmp/{sample}.mapping.stats.tsv",
         spikeIns="output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.mapping.spikeIns.stats.tsv",
+        + "tmp/{sample}.mapping.spikeIns.stats.tsv",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -393,9 +204,9 @@ totalReads=$(zcat {input.fastqs} | fastq2tsv.pl | wc -l)
 mappedReads=$(samtools view  -F 4 {input.bams}|cut -f1|sort -T {TMPDIR} |uniq|wc -l)
 erccMappedReads=$(samtools view -F 4 {input.bams}|cut -f3| tgrep ERCC- | wc -l)
 sirvMappedReads=$(samtools view -F 4 {input.bams}|cut -f3| tgrep SIRV | wc -l)
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$totalReads\t$mappedReads" | awk '{{print $0"\t"$6/$5}}' > {TMPDIR}/$uuidTmpOutB
+echo -e "{wildcards.sample}\t$totalReads\t$mappedReads" | awk '{{print $0"\t"$3/$2}}' > {TMPDIR}/$uuidTmpOutB
 mv {TMPDIR}/$uuidTmpOutB {output.basic}
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$totalReads\t$erccMappedReads\t$sirvMappedReads" | awk '{{print $0"\t"$6/$5"\t"$7/$5}}' > {TMPDIR}/$uuidTmpOutS
+echo -e "{wildcards.sample}\t$totalReads\t$erccMappedReads\t$sirvMappedReads" | awk '{{print $0"\t"$3/$2"\t"$4/$2}}' > {TMPDIR}/$uuidTmpOutS
 mv {TMPDIR}/$uuidTmpOutS {output.spikeIns}
 
         """
@@ -405,19 +216,15 @@ rule aggMappingStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.mapping.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.mapping.stats.tsv",
+            sample=SAMPLES,
         ),
     output:
         "output/statsFiles/" + "all.basic.mapping.stats.tsv",
     shell:
         """
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\ttotalReads\tmappedReads\tpercentMappedReads" > {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\ttotalReads\tmappedReads\tpercentMappedReads" > {TMPDIR}/$uuidTmpOut
 cat {input} | sort -T {TMPDIR}    >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 
@@ -430,15 +237,10 @@ rule plotMappingStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "lrMapping.basic.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.lrMapping.basic.stats"
+            + "lrMapping.basic.stats/{plotUnit}.lrMapping.basic.stats"
         ),
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     conda:
         "../envs/R_env.yml"
     shell:
@@ -462,11 +264,11 @@ dat <- read.table('{input}', header=T, as.is=T, sep='\t')
 {params.filterDat[substSampleRepString]}
 {params.filterDat[graphDimensions]}
 
-plotBase <- "p <- ggplot(data=dat, aes(x=1, y=percentMappedReads, fill=sizeFrac)) +
+plotBase <- "p <- ggplot(data=dat, aes(x=1, y=percentMappedReads, fill=sample_name)) +
 geom_bar(width=0.75,stat='identity', position=position_dodge(width=0.9)) +
-scale_fill_manual(values={sizeFrac_Rpalette}) +
+scale_fill_manual(values=rep('#b3b3b3', length(unique(dat$sample_name))), name=NULL, labels=NULL) +
 geom_hline(aes(yintercept=1), linetype='dashed', alpha=0.7, size=lineSize)+
-geom_text(aes(group=sizeFrac, y=0.01, label = paste(sep='',percent(percentMappedReads),'\n','(',comma(mappedReads),')')), angle=90, size=geom_textSize, hjust=0, vjust=0.5, position = position_dodge(width=0.9)) +
+geom_text(aes(group=sample_name, y=0.01, label = paste(sep='',percent(percentMappedReads),'\n','(',comma(mappedReads),')')), angle=90, size=geom_textSize, hjust=0, vjust=0.5, position = position_dodge(width=0.9)) +
 scale_y_continuous(limits = c(0, 1), labels = scales::percent) +
 xlab ('') +
 {GGPLOT_PUB_QUALITY} + theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) + "
@@ -488,20 +290,16 @@ rule aggSpikeInsMappingStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.mapping.spikeIns.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.mapping.spikeIns.stats.tsv",
+            sample=SAMPLES,
         ),
     output:
         "output/statsFiles/" + "all.spikeIns.mapping.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
-cat {input} | awk '{{print $1"\t"$2"\t"$3"\t"$4"\tSIRVs\t"$7"\t"$9"\n"$1"\t"$2"\t"$3"\t"$4"\tERCCs\t"$6"\t"$8}}' | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
+cat {input} | awk '{{print $1"\tSIRVs\t"$4"\t"$6"\n"$1"\tERCCs\t"$3"\t"$5}}' | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 
         """
@@ -513,15 +311,10 @@ rule plotSpikeInsMappingStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "lrMapping.spikeIns.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.lrMapping.spikeIns.stats"
+            + "lrMapping.spikeIns.stats/{plotUnit}.lrMapping.spikeIns.stats"
         ),
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     conda:
         "../envs/R_env.yml"
     shell:
@@ -575,9 +368,9 @@ R_SCRIPT
 
 rule checkOnlyOneHit:
     input:
-        "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/mappings/longReadMapping/{sample}.bam",
     output:
-        "output/mappings/longReadMapping/qc/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam.dupl.txt",
+        "output/mappings/longReadMapping/qc/{sample}.bam.dupl.txt",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -593,9 +386,9 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule readBamToBed:
     input:
-        "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/mappings/longReadMapping/{sample}.bam",
     output:
-        "output/mappings/readBamToBed/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bed.gz",
+        "output/mappings/readBamToBed/{sample}.bed.gz",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -611,9 +404,9 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule readBedToGff:
     input:
-        "output/mappings/readBamToBed/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bed.gz",
+        "output/mappings/readBamToBed/{sample}.bed.gz",
     output:
-        "output/mappings/readBedToGff/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.gff.gz",
+        "output/mappings/readBedToGff/{sample}.gff.gz",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -624,10 +417,12 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getReadBiotypeClassification:
     input:
-        reads="output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
-        ann="output/annotations/simplified/{capDesign}.gencode.collapsed.simplified_biotypes.gtf",
+        reads="output/mappings/longReadMapping/{sample}.bam",
+        ann=lambda wildcards: "output/annotations/simplified/"
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".gencode.collapsed.simplified_biotypes.gtf",
     output:
-        "output/mappings/longReadMapping/reads2biotypes/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.reads2biotypes.{spikeInCategories}.tsv.gz",
+        "output/mappings/longReadMapping/reads2biotypes/{sample}.reads2biotypes.{spikeInCategories}.tsv.gz",
     conda:
         "../envs/xtools_env.yml"
     params:
@@ -646,14 +441,14 @@ mv  {TMPDIR}/$uuidTmpOut.2 {output}
 
 rule getReadToBiotypeBreakdownStats:
     input:
-        "output/mappings/longReadMapping/reads2biotypes/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.reads2biotypes.{spikeInCategories}.tsv.gz",
+        "output/mappings/longReadMapping/reads2biotypes/{sample}.reads2biotypes.{spikeInCategories}.tsv.gz",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.readToBiotypeBreakdown.{spikeInCategories}.stats.tsv",
+        + "tmp/{sample}.readToBiotypeBreakdown.{spikeInCategories}.stats.tsv",
     shell:
         r"""
 totalPairs=$(zcat {input} | wc -l)
-zcat {input} | cut -f2| sort -T {TMPDIR} |uniq -c |ssv2tsv | awk -v t={wildcards.techname} -v c={wildcards.capDesign} -v si={wildcards.sizeFrac} -v b={wildcards.sampleRep} -v tp=$totalPairs '{{print t"\t"c"\t"si"\t"b"\t"$2"\t"$1"\t"$1/tp}}' > {output}
+zcat {input} | cut -f2| sort -T {TMPDIR} |uniq -c |ssv2tsv | awk -v t={wildcards.sample} -v tp=$totalPairs '{{print t"\t"$2"\t"$1"\t"$1/tp}}' > {output}
         """
 
 
@@ -661,12 +456,8 @@ rule aggReadToBiotypeBreakdownStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.readToBiotypeBreakdown.{spikeInCategories}.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.readToBiotypeBreakdown.{spikeInCategories}.stats.tsv",
+            sample=SAMPLES,
             spikeInCategories=wildcards.spikeInCategories,
         ),
     output:
@@ -675,7 +466,7 @@ rule aggReadToBiotypeBreakdownStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tbiotype\treadOverlapsCount\treadOverlapsPercent" > {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tbiotype\treadOverlapsCount\treadOverlapsPercent" > {TMPDIR}/$uuidTmpOut
 cat {input} | sort -T {TMPDIR}    >> {TMPDIR}/$uuidTmpOut
 mv  {TMPDIR}/$uuidTmpOut {output}
 
@@ -689,17 +480,12 @@ rule plotReadToBiotypeBreakdownStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "readToBiotypeBreakdown.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}_{spikeInCategories}.readToBiotypeBreakdown.stats"
+            + "readToBiotypeBreakdown.stats/{plotUnit}_{spikeInCategories}.readToBiotypeBreakdown.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
         BtPalette=lambda wildcards: (
             simpleBiotypes_Rpalette_woSpikeins
             if wildcards.spikeInCategories == "woSpikeIns"

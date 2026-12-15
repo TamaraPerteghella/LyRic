@@ -1,8 +1,8 @@
 rule basicFASTQqc:
     input:
-        DATADIR + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz",
+        lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
     output:
-        "output/fastqs/" + "qc/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.dupl.txt",
+        "output/fastqs/" + "qc/{sample}.dupl.txt",
     shell:
         """
 # check that read IDs don't contain spaces (frequent with ONT)
@@ -17,22 +17,17 @@ if [ $count -gt 0 ]; then echo "$count duplicate read IDs found"; mv {output} {o
 
 rule fastqTimestamps:
     input:
-        expand(
-            DATADIR + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
-        ),
+        [sampleAnnotDict[s]["absolute_path"] for s in SAMPLES],
     output:
         "output/statsFiles/" + "all.fastq.timestamps.tsv",
+    params:
+        samples=SAMPLES,
     shell:
         r"""
 uuid=$(uuidgen)
 echo -e "sample_name\tFASTQ_modified" > {TMPDIR}/$uuid
-for file in $(echo {input}); do
-echo -e "$(basename $file .fastq.gz)\t$(stat -L --printf='%y' $file  | awk '{{print $1}}')"
+paste <(printf '%s\n' {params.samples}) <(printf '%s\n' {input}) | while read sample file; do
+echo -e "$sample\t$(stat -L --printf='%y' $file  | awk '{{print $1}}')"
 done | sort >> {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output}
         """
@@ -41,29 +36,27 @@ mv {TMPDIR}/$uuid {output}
 # get read lengths for all FASTQ files:
 rule getReadLengthSummary:
     input:
-        DATADIR + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz",
+        lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
     output:
         reads="output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.readlength.tsv.gz",
+        + "tmp/{sample}.readlength.tsv.gz",
         summ="output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.readlengthSummary.tsv",
+        + "tmp/{sample}.readlengthSummary.tsv",
     conda:
         "../envs/R_env.yml"
-    params:
-        bc=lambda wildcards: wildcards.sampleRep,
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tlength" |gzip > {TMPDIR}/$uuidTmpOut.gz
+echo -e "sample_name\tlength" |gzip > {TMPDIR}/$uuidTmpOut.gz
 
-zcat {input} | fastq2tsv.pl | perl -F"\t" -slane '$F[0]=~s/^(\S+).*/$1/; print join("\t", @F)' | awk -v t={wildcards.techname} -v c={wildcards.capDesign} -v si={wildcards.sizeFrac} -v b={params.bc} '{{print t,c,si,b,length($2)}}' OFS="\t" | gzip >> {TMPDIR}/$uuidTmpOut.gz
+zcat {input} | fastq2tsv.pl | perl -F"\t" -slane '$F[0]=~s/^(\S+).*/$1/; print join("\t", @F)' | awk -v s={wildcards.sample} '{{print s,length($2)}}' OFS="\t" | gzip >> {TMPDIR}/$uuidTmpOut.gz
 
 cat << R_SCRIPT | R --slave
 library(data.table)
 library(tidyverse)
 dat<-fread('{TMPDIR}/$uuidTmpOut.gz', header=T, sep='\t')
 dat %>%
- group_by(seqTech, sizeFrac, capDesign, sampleRep) %>%
+ group_by(sample_name) %>%
  summarise(n=n(), median=median(length), mean=mean(length), max=max(length)) -> datSumm
 
 write_tsv(datSumm, '{TMPDIR}/$uuidTmpOut.1')
@@ -78,12 +71,8 @@ rule aggReadLengthSummary:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.readlengthSummary.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.readlengthSummary.tsv",
+            sample=SAMPLES,
         ),
     output:
         summary="output/statsFiles/" + "all.readlength.summary.tsv",
@@ -100,21 +89,16 @@ mv {TMPDIR}/$uuid {output}
 rule plotReadLength:
     input:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.readlength.tsv.gz",
+        + "tmp/{sample}.readlength.tsv.gz",
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "readLength.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.readLength.stats"
+            + "readLength.stats/{sample}.readLength.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.sample),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -138,18 +122,17 @@ dat<-fread('{input}', header=T, sep='\t')
 
 wXyPlot = wXyPlot * 1.2
 
-dat$sizeFrac_f=factor(dat$sizeFrac, levels=names({sizeFrac_Rpalette}), ordered=TRUE)
 dat %>%
-group_by(seqTech, sizeFrac_f, capDesign, sampleRep) %>%
+group_by(sample_name) %>%
 summarise(n=n(), med=median(length)) -> datSumm
 
 
 summaryStats = transform(datSumm, LabelN = paste0('N= ', comma(n)), LabelM = paste0( 'Median= ', comma(med)))
 
 plotBase <- "p <- ggplot(dat, aes(x=length)) +
-geom_histogram(aes(y=..density..,fill=sizeFrac_f), binwidth=100) +
+geom_histogram(aes(y=..density..,fill=sample_name), binwidth=100) +
 geom_vline(data = summaryStats, aes(xintercept=med), color='#ff0055', linetype='solid', size=lineSize) +
-scale_fill_manual(values={sizeFrac_Rpalette}) +
+scale_fill_manual(values=c('#b3b3b3'), name=NULL, labels=NULL) +
 geom_text(data = summaryStats, aes(label = LabelN, x = Inf, y = Inf), hjust=1, vjust=1,     size=geom_textSize, fontface = 'bold') +
 geom_text(data = summaryStats, aes(label = LabelM, x = med, y = Inf), hjust=-0.1, vjust=2.5,  size=geom_textSize, fontface = 'bold', color='#ff0055') +
 coord_cartesian(xlim=c(0, 3500)) +

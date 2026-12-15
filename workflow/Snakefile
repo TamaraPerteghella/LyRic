@@ -1,11 +1,12 @@
 import glob
-from collections import defaultdict
+import re
 import os
 import itertools
 import sys
 import pandas as pd
 from pprint import pprint
 from snakemake.utils import min_version
+from snakemake.exceptions import WorkflowError
 
 min_version("8")
 
@@ -23,7 +24,7 @@ onerror:
 
 
 # prefix all shell scripts with the following commands:
-shell.prefix('set -euo pipefail; export PATH="{workflow.basedir}/scripts/:$PATH";')
+shell.prefix('set -euo pipefail; export PATH="{workflow.basedir}/scripts/:$PATH"; export PERL_HASH_SEED=0 PERL_PERTURB_KEYS=0;')
 
 
 # include common functions and utils
@@ -51,25 +52,43 @@ simpleBiotypes_Rpalette = "c('lncRNA' = '#66ccff',  'nonExonic' = '#6666ff',  'p
 simpleBiotypes_Rpalette_woSpikeins = "c('lncRNA' = '#66ccff',  'nonExonic' = '#6666ff',  'protein_coding' = '#ff8c66', miRNA = '#808000', 'misc_RNA' = '#99ff99','pseudogene' = '#d98cb3', 'rRNA' = '#d9d9d9')"
 
 
+# fail early, with a clear message, on missing mandatory config keys:
+def require_config_keys(keys, reason="mandatory"):
+    missing = [k for k in keys if k not in config]
+    if missing:
+        raise WorkflowError(
+            "Missing config key(s) (" + reason + "): " + ", ".join(missing)
+        )
+
+
+require_config_keys(
+    [
+        "GENOMESDIR",
+        "SAMPLE_ANNOT",
+        "sampleRepGroupBy",
+        "PROJECT_NAME",
+        "minimumTmergeReadSupport",
+        "exonOverhangTolerance",
+    ]
+)
+
+# optional on/off switches (default: off):
+for flag in [
+    "CAPTURE",
+    "produceStatPlots",
+    "produceTrackHub",
+    "produceHtmlStatsTable",
+    "USE_MATCHED_ILLUMINA",
+    "GROUP_PLOTS",
+]:
+    config.setdefault(flag, False)
+
 # which genome build corresponds to to each capture design:
-CAPDESIGNTOGENOME = config["capDesignToGenome"]
 # which gencode annotation GTF correspond to each capture design:
 try:
     GENOMETOANNOTGTF = config["genomeToAnnotGtf"]
 except KeyError:
     print("No genome annotation(s) file provided.", file=sys.stderr)
-
-# non-overlapping targeted regions for each capture design
-
-if config["CAPTURE"]:
-    # mapping of capDesign to capDesign:
-    CAPDESIGNTOCAPDESIGN = config["capDesignToCapDesign"]
-# non-overlapping targeted regions for each capture design
-
-try:
-    CAPDESIGNTOTARGETSGFF = config["capDesignToTargetsGff"]
-except KeyError:
-    print("No primary targets file provided.", file=sys.stderr)
 
 
 # which CAGE peak BED file corresponds to each genome build:
@@ -85,6 +104,7 @@ except KeyError:
 
 # URL for UCSC Track Hub data files:
 if config["produceTrackHub"]:
+    require_config_keys(["TRACK_HUB_BASE_URL"], "required when produceTrackHub is true")
     TRACK_HUB_DATA_URL = config["TRACK_HUB_BASE_URL"] + "dataFiles/"
 # 5' and 3' end support categories for transcript models (TMs):
 # "all" = all TMs (no filter applied)
@@ -107,14 +127,6 @@ READFILTERS = ["HiSS", "noFilt"]
 # for tmerge:
 ExonOverhangTolerance = config["exonOverhangTolerance"]
 
-GENOMES = []
-GENOMETOCAPDESIGNS = defaultdict(list)
-for capD in CAPDESIGNTOGENOME:
-    genome = CAPDESIGNTOGENOME[capD]
-    GENOMES.append(genome)
-    GENOMETOCAPDESIGNS[genome].append(capD)
-GENOMES = set(GENOMES)
-
 SIRVpresent = None
 try:
     config["SIRVinfo"]
@@ -124,20 +136,85 @@ except KeyError:
 else:
     SIRVpresent = True
 
-# set input files folder
-DATADIR = config.get("DATADIR", "fastqs/")
+##########################################################################
+### Samples: the sample sheet (config['SAMPLE_ANNOT']) is the only input.
+### One row per sample; sample_name is the sample ID used in all output
+### file names. FASTQ file names are never parsed.
+##########################################################################
+sampleAnnot = pd.read_table(config["SAMPLE_ANNOT"], header=0, sep="\t")
 
-(TECHNAMES, CAPDESIGNS, SIZEFRACS, SAMPLEREPS) = glob_wildcards(
-    DATADIR + "{techname, [^_/]+}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz"
+
+def require_sample_columns(columns, reason="mandatory"):
+    missing = [c for c in columns if c not in sampleAnnot]
+    if missing:
+        raise WorkflowError(
+            "Missing column(s) in "
+            + config["SAMPLE_ANNOT"]
+            + " ("
+            + reason
+            + "): "
+            + ", ".join(missing)
+        )
+
+
+require_sample_columns(
+    ["sample_name", "absolute_path", "genome", "tech", "filter_SJ_Qscore"]
 )
-SAMPLEREPS = set(SAMPLEREPS)
-CAPDESIGNS = set(CAPDESIGNS)
-SIZEFRACS = set(SIZEFRACS)
-TECHNAMES = set(TECHNAMES)
+
+duplicated = sampleAnnot["sample_name"][sampleAnnot["sample_name"].duplicated()]
+if not duplicated.empty:
+    raise WorkflowError(
+        "Duplicate sample_name(s) in "
+        + config["SAMPLE_ANNOT"]
+        + ": "
+        + ", ".join(duplicated)
+    )
+# '.' and '/' are separators in output file names:
+invalid = [s for s in sampleAnnot["sample_name"] if not re.fullmatch(r"[^./\s]+", s)]
+if invalid:
+    raise WorkflowError(
+        "Invalid sample_name(s) (no '.', '/' or whitespace allowed): "
+        + ", ".join(invalid)
+    )
+missingFastqs = [p for p in sampleAnnot["absolute_path"] if not os.path.isfile(p)]
+if missingFastqs:
+    raise WorkflowError("FASTQ file(s) not found: " + ", ".join(missingFastqs))
+
+# optional columns:
+if "use_matched_HiSeq" not in sampleAnnot:
+    sampleAnnot["use_matched_HiSeq"] = False
+if sampleAnnot["use_matched_HiSeq"].any():
+    require_sample_columns(
+        ["hiseq_r1", "hiseq_r2"], "required when use_matched_HiSeq is TRUE"
+    )
+    noHiSeqReads = sampleAnnot[
+        sampleAnnot["use_matched_HiSeq"]
+        & (sampleAnnot["hiseq_r1"].isna() | sampleAnnot["hiseq_r2"].isna())
+    ]["sample_name"]
+    if not noHiSeqReads.empty:
+        raise WorkflowError(
+            "use_matched_HiSeq is TRUE but hiseq_r1/hiseq_r2 are empty for: "
+            + ", ".join(noHiSeqReads)
+        )
+
+# minimap2 preset per sequencing technology (case-insensitive):
+MINIMAP_PRESETS = {"ont": "splice", "pacbiosi": "splice:hq", "pacbiosii": "splice:hq"}
+unknownTechs = set(sampleAnnot["tech"].str.lower()) - set(MINIMAP_PRESETS)
+if unknownTechs:
+    raise WorkflowError(
+        "Unknown tech value(s): "
+        + ", ".join(sorted(unknownTechs))
+        + " (expected one of: ONT, pacBioSI, pacBioSII)"
+    )
+
+SAMPLES = sorted(sampleAnnot["sample_name"])
+GENOMES = set(sampleAnnot["genome"])
 
 
 # no underscores allowed in wildcards, to avoid greedy matching since we use them as separators:
 wildcard_constraints:
+    sample="|".join(re.escape(s) for s in SAMPLES),
+    genome="|".join(re.escape(g) for g in GENOMES),
     capDesign="[^_/]+",
     sizeFrac="[^_/]+",
     techname="[^_/]+",
@@ -149,107 +226,76 @@ wildcard_constraints:
     sample_name="[^/]+",
 
 
-## read sample metadata annotations into a pandas dataframe:
-sampleAnnot = pd.read_table(config["SAMPLE_ANNOT"], header=0, sep="\t")
-
-## check that samples are properly annotated:
-(SAMPLES,) = glob_wildcards(DATADIR + "{sample_name, [^/]+}.fastq.gz")
-for sample_name in SAMPLES:
-    sampleRow = sampleAnnot[sampleAnnot.sample_name == sample_name]
-    assert len(sampleRow) < 2, (
-        "Duplicate found for sample " + sample_name + " in " + config["SAMPLE_ANNOT"]
-    )
-    assert len(sampleRow) > 0, (
-        "Sample " + sample_name + " not found in " + config["SAMPLE_ANNOT"]
-    )
-
-# drop rows of sampleAnnot whose sample_name are not in SAMPLES list:
-sampleAnnot = sampleAnnot[sampleAnnot["sample_name"].isin(SAMPLES)]
-
 ##########################################################################
-### Make mapping dict of sampleRep group ID (a sample, most of the times)
-### to list of sampleReps belonging to this group.
-### config['sampleRepGroupBy'] contains the list of attributes to group
-### sampleReps on. These attributes are column names in the sample
-### annotation file (config['SAMPLE_ANNOT'])
+### Make mapping dict of sampleRep group ID to list of samples belonging
+### to this group. config['sampleRepGroupBy'] lists the sample sheet
+### columns to group samples on. Columns absent from the sample sheet are
+### ignored; if none is present, no grouping is done.
 ##########################################################################
-
-# group samples contained in sampleAnnot by attributes listed in config['sampleRepGroupBy']
-sampleRepGroups = sampleAnnot.groupby(config["sampleRepGroupBy"])
-# initialize dict that will contain mapping of sampleRep group ID to list of sampleReps belonging to this group:
+groupByColumns = [c for c in config.get("sampleRepGroupBy", []) if c in sampleAnnot]
+ignoredGroupByColumns = [
+    c for c in config.get("sampleRepGroupBy", []) if c not in sampleAnnot
+]
+if ignoredGroupByColumns:
+    print(
+        "sampleRepGroupBy column(s) absent from the sample sheet, not used for grouping: "
+        + ", ".join(ignoredGroupByColumns),
+        file=sys.stderr,
+    )
 sampleRepGroupIdToSampleReps = {}
-# populate sampleRepGroupIdToSampleReps:
-for key, item in sampleRepGroups:
-    # remove spaces from group identifiers, because they will serve as file basenames
-    sampleRepGroupId = "_".join(key).replace(" ", "")
-    # assign list of sample_names (dict value) to sampleRepGroupId (dict key)
-    sampleRepGroupIdToSampleReps[sampleRepGroupId] = item["sample_name"].to_list()
-################
-### Done!
-################
+if groupByColumns:
+    for key, item in sampleAnnot.groupby(groupByColumns):
+        # remove spaces from group identifiers, because they will serve as file basenames
+        sampleRepGroupId = "_".join(str(k) for k in key).replace(" ", "")
+        sampleRepGroupIdToSampleReps[sampleRepGroupId] = item["sample_name"].to_list()
+
+##########################################################################
+### Plot units: every sample is plotted on its own. If GROUP_PLOTS is true,
+### samples sharing the same values in the config['plotGroupBy'] sample
+### sheet columns are also plotted together (one facet per sample), under
+### output/plots/<stats>/grouped/. Columns absent from the sample sheet are
+### ignored; if none is present, no grouped plots are made.
+##########################################################################
+PLOT_UNITS = {s: [s] for s in SAMPLES}
+if config["GROUP_PLOTS"]:
+    plotGroupByColumns = [c for c in config.get("plotGroupBy", []) if c in sampleAnnot]
+    ignoredPlotGroupByColumns = [
+        c for c in config.get("plotGroupBy", []) if c not in sampleAnnot
+    ]
+    if ignoredPlotGroupByColumns:
+        print(
+            "plotGroupBy column(s) absent from the sample sheet, not used for grouping: "
+            + ", ".join(ignoredPlotGroupByColumns),
+            file=sys.stderr,
+        )
+    if plotGroupByColumns:
+        for key, item in sampleAnnot.groupby(plotGroupByColumns):
+            # '.', '/' and spaces are not allowed in file basenames
+            plotGroupId = re.sub(r"[./\s]", "-", "_".join(str(k) for k in key))
+            PLOT_UNITS["grouped/" + plotGroupId] = sorted(item["sample_name"])
+    else:
+        print(
+            "GROUP_PLOTS is true but no plotGroupBy column is in the sample sheet: no grouped plots.",
+            file=sys.stderr,
+        )
+
+
+wildcard_constraints:
+    plotUnit="|".join(re.escape(u) for u in PLOT_UNITS),
+
 
 # convert sampleAnnot to dict to facilitate later access
 sampleAnnot.set_index("sample_name", inplace=True)
 sampleAnnotDict = sampleAnnot.to_dict("index")
 
-# extract unique list of sub-projects in sampleAnnot (values in 'subProject' column) to generate separate, filtered HTML stats reports:
-subProjects = set(sampleAnnot["subProject"])
-# 'None' to create an HTML report without filter:
-subProjects.add("ALL")
+if config["CAPTURE"]:
+    require_sample_columns(["capture_targets"], "required when CAPTURE is true")
 
-
-###################################################################################
-### make list of authorized wildcard combinations
-### inspired by
-### https://stackoverflow.com/questions/41185567/how-to-use-expand-in-snakemake-when-some-particular-combinations-of-wildcards-ar
-###################################################################################
-
-AUTHORIZEDCOMBINATIONS = (
-    []
-)  # contains combinations of wildcards corresponding to existing FASTQs or "by*" combinations when relevant
-TECHNAMESplusBY = set(TECHNAMES)
-TECHNAMESplusBY.add("byTech")
-SAMPLEREPSplusBY = set(SAMPLEREPS)
-SAMPLEREPSplusBY.add("bySampleRep")
-CAPDESIGNSplusBY = set(CAPDESIGNS)
-CAPDESIGNSplusBY.add("byCapDesign")
-
-# Populate AUTHORIZEDCOMBINATIONS:
-for comb in itertools.product(
-    TECHNAMESplusBY, CAPDESIGNSplusBY, SIZEFRACS, SAMPLEREPSplusBY
-):
-    if comb[0] == "byTech":
-        filesList = glob.glob(
-            DATADIR + "*" + "_" + comb[1] + "_" + comb[2] + "_" + comb[3] + ".fastq.gz"
-        )
-        if len(filesList) > 1:  # authorize "byTech" combination only if it's relevant
-            authorizeComb(comb)
-
-    elif comb[1] == "byCapDesign":
-        filesList = glob.glob(
-            DATADIR + comb[0] + "_" + "*" + "_" + comb[2] + "_" + comb[3] + ".fastq.gz"
-        )
-        if (
-            len(filesList) > 1
-        ):  # authorize "byCapDesign" combination only if it's relevant
-            authorizeComb(comb)
-    elif comb[3] == "bySampleRep":
-        filesList = glob.glob(
-            DATADIR + comb[0] + "_" + comb[1] + "_" + comb[2] + "_" + "*" + ".fastq.gz"
-        )
-        if (
-            len(filesList) > 1
-        ):  # authorize "bySampleRep" combination only if it's relevant
-            authorizeComb(comb)
-    elif os.path.isfile(
-        DATADIR + comb[0] + "_" + comb[1] + "_" + comb[2] + ".fastq.gz"
-    ) or os.path.isfile(
-        DATADIR + comb[0] + "_" + comb[1] + "_" + comb[2] + "_" + comb[3] + ".fastq.gz"
-    ):
-        authorizeComb(comb)
-
-
-AUTHORIZEDCOMBINATIONS = set(AUTHORIZEDCOMBINATIONS)
+# HTML stats tables: one for all samples ("ALL"), plus one per value of the
+# optional "project" column.
+subProjects = {"ALL"}
+if "project" in sampleAnnot.columns:
+    subProjects.update(sampleAnnot["project"].astype(str))
 
 
 # include modules
@@ -271,12 +317,8 @@ include: "rules/processInputGenome.smk"
 ###########################
 # transcriptome GTFs (per sampleRep):
 gff = expand(
-    "output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
+    "output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
+    sample=SAMPLES,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 
@@ -300,77 +342,49 @@ grouped_read_to_tm = expand(
 hiss_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "HiSS.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.stats"
+        + "HiSS.stats/{plotUnit}.HiSS.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 read_length_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "readLength.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.readLength.stats"
+        + "readLength.stats/{sample}.readLength.stats"
     ),
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
+    sample=SAMPLES,
 )  # facetted histograms of read length
 fastq_qc = (
     expand(
-        "output/fastqs/" + "qc/{techname}_{capDesign}_{sizeFrac}.{sampleRep}.dupl.txt",
-        filtered_product,
-        techname=TECHNAMES,
-        capDesign=CAPDESIGNS,
-        sizeFrac=SIZEFRACS,
-        sampleRep=SAMPLEREPS,
+        "output/fastqs/" + "qc/{sample}.dupl.txt",
+        sample=SAMPLES,
     ),
 )
 lr_mapping_dupl = (
     expand(
-        "output/mappings/longReadMapping/qc/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam.dupl.txt",
-        filtered_product,
-        techname=TECHNAMES,
-        capDesign=CAPDESIGNS,
-        sizeFrac=SIZEFRACS,
-        sampleRep=SAMPLEREPS,
+        "output/mappings/longReadMapping/qc/{sample}.bam.dupl.txt",
+        sample=SAMPLES,
     ),
 )
 lr_mapping_basic_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "lrMapping.basic.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.lrMapping.basic.stats"
+        + "lrMapping.basic.stats/{plotUnit}.lrMapping.basic.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 intra_prming_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "intraPriming.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.intraPriming.stats"
+        + "intraPriming.stats/{plotUnit}.intraPriming.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 lr_mapping_spikeins_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "lrMapping.spikeIns.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.lrMapping.spikeIns.stats"
+        + "lrMapping.spikeIns.stats/{plotUnit}.lrMapping.spikeIns.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 sr_mapping_stats = expand(
     "output/plots/" + "hiSeq.mapping.stats/all.hiSeq.mapping.stats.{ext}", ext=plotFormat
@@ -381,39 +395,27 @@ sr_mapping_junctions_stats = expand(
 merged_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "merged.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.merged.stats"
+        + "merged.stats/{plotUnit}.min{minReadSupport}reads.merged.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     ext=plotFormat,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 cage_polya_support_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "cagePolyASupport.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.splicing_status-{splicedStatus}.cagePolyASupport.stats"
+        + "cagePolyASupport.stats/{plotUnit}.min{minReadSupport}reads.splicing_status-{splicedStatus}.cagePolyASupport.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
     splicedStatus=TMSPLICEDSTATUScategories,
 )
 tmerge_gencode_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.gencode.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats"
+        + "tmerge.vs.gencode.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
     splicedStatus=TMSPLICEDSTATUScategories,
@@ -421,62 +423,42 @@ tmerge_gencode_stats = expand(
 mature_rna_length_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "matureRNALength.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.splicing_status-{splicedStatus}.matureRNALength.hist.stats"
+        + "matureRNALength.stats/{plotUnit}.min{minReadSupport}reads.splicing_status-{splicedStatus}.matureRNALength.hist.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
     splicedStatus=TMSPLICEDSTATUScategories,
 )
 polya_reads_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "polyAreads.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAreads.stats"
+        + "polyAreads.stats/{plotUnit}.polyAreads.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 tmerge_novel_loci_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.novelLoci.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats"
+        + "tmerge.novelLoci.stats/{plotUnit}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 tmerge_gencode_junctions_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.Gencode.SJs.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats"
+        + "tmerge.vs.Gencode.SJs.stats/{plotUnit}.tmerge.min{minReadSupport}reads.vs.Gencode.SJs.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 tmerge_gencode_snpr_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.gencode.SnPr.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats"
+        + "tmerge.vs.gencode.SnPr.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
     splicedStatus=TMSPLICEDSTATUScategories,
@@ -484,101 +466,55 @@ tmerge_gencode_snpr_stats = expand(
 tmerge_gencode_length_splicing_status_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.gencode.length.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-bySplicingStatus.endSupport-{endSupport}.vs.gencode.length.stats"
+        + "tmerge.vs.gencode.length.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-bySplicingStatus.endSupport-{endSupport}.vs.gencode.length.stats"
     ),
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 tmerge_gencode_length_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.gencode.length.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.vs.gencode.length.stats"
+        + "tmerge.vs.gencode.length.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.vs.gencode.length.stats"
     ),
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 dhs_cage_5prime_comparison_stats = expand(
     "output/plots/"
-    + "dhsVsCage5primeComparison.venn.stats/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.dhsVsCage5primeComparison.venn.stats.pdf",
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
+    + "dhsVsCage5primeComparison.venn.stats/{sample}.tmerge.min{minReadSupport}reads.dhsVsCage5primeComparison.venn.stats.pdf",
+    sample=SAMPLES,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 gene_read_coverage_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "geneReadCoverage.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.geneReadCoverage.min{minReadSupport}reads.stats"
+        + "geneReadCoverage.stats/{plotUnit}.geneReadCoverage.min{minReadSupport}reads.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
-)
-read_profile_density = expand(
-    "output/plots/"
-    + "readProfile/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.readProfile.density.png",
-    filtered_product,
-    techname="byTech",
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
-)
-read_profile_heatmap = expand(
-    "output/plots/"
-    + "readProfile/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.readProfile.heatmap.png",
-    filtered_product,
-    techname="byTech",
-    capDesign=CAPDESIGNS,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
 )
 sequencing_error_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "sequencingError.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sequencingError.allErrors.stats"
+        + "sequencingError.stats/{plotUnit}.sequencingError.allErrors.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 deletions_only_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "sequencingError.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sequencingError.deletionsOnly.stats"
+        + "sequencingError.stats/{plotUnit}.sequencingError.deletionsOnly.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
 )
 gencode_gene_detection_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "gencode.geneDetection.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats"
+        + "gencode.geneDetection.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
     splicedStatus=TMSPLICEDSTATUScategories,
@@ -586,63 +522,43 @@ gencode_gene_detection_stats = expand(
 read_biotypes_breakdown_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "readToBiotypeBreakdown.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}_{spikeInCategories}.readToBiotypeBreakdown.stats"
+        + "readToBiotypeBreakdown.stats/{plotUnit}_{spikeInCategories}.readToBiotypeBreakdown.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     spikeInCategories=SPIKEINcategories,
 )
 tmerge_nt_coverage_genome_partition_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.ntCoverageByGenomePartition.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.ntCoverageByGenomePartition.stats"
+        + "tmerge.ntCoverageByGenomePartition.stats/{plotUnit}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.ntCoverageByGenomePartition.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     endSupport=ENDSUPPORTcategories,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 tmerge_sirvs_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.SIRVs.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats"
+        + "tmerge.vs.SIRVs.stats/{sample}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    sample=SAMPLES,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
     filt=READFILTERS,
 )
 tmerge_sirvs_detection_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "tmerge.vs.SIRVs.detection.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats"
+        + "tmerge.vs.SIRVs.detection.stats/{sample}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    sample=SAMPLES,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 target_coverage_stats = expand(
     returnPlotFilenames(
         "output/plots/"
-        + "targetCoverage.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.targetCoverage.stats"
+        + "targetCoverage.stats/{plotUnit}.min{minReadSupport}reads.targetCoverage.stats"
     ),
-    filtered_product,
-    techname=TECHNAMESplusBY,
-    capDesign=CAPDESIGNSplusBY,
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPSplusBY,
+    plotUnit=PLOT_UNITS,
     minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
 )
 
@@ -678,25 +594,24 @@ if config["produceStatPlots"]:
     inputs.append(lr_mapping_spikeins_stats)
     inputs.append(merged_stats)
     inputs.append(polya_reads_stats)
-    inputs.append(tmerge_novel_loci_stats)
-    if config.get("GENOMETOANNOTGTF"):
+    inputs.append(sequencing_error_stats)
+    inputs.append(deletions_only_stats)
+    # stats that compare to the reference annotation:
+    if config.get("genomeToAnnotGtf"):
+        inputs.append(tmerge_novel_loci_stats)
         inputs.append(tmerge_gencode_stats)
         inputs.append(tmerge_gencode_junctions_stats)
         inputs.append(tmerge_gencode_snpr_stats)
         inputs.append(tmerge_gencode_length_splicing_status_stats)
         inputs.append(tmerge_gencode_length_stats)
-    inputs.append(gene_read_coverage_stats)
-    inputs.append(read_profile_density)
-    inputs.append(read_profile_heatmap)
-    inputs.append(sequencing_error_stats)
-    inputs.append(deletions_only_stats)
-    inputs.append(gencode_gene_detection_stats)
-    inputs.append(read_biotypes_breakdown_stats)
-    inputs.append(tmerge_nt_coverage_genome_partition_stats)
+        inputs.append(gene_read_coverage_stats)
+        inputs.append(gencode_gene_detection_stats)
+        inputs.append(read_biotypes_breakdown_stats)
+        inputs.append(tmerge_nt_coverage_genome_partition_stats)
     if config.get("genomeToCAGEpeaks"):
         inputs.append(cage_polya_support_stats)
     inputs.append(mature_rna_length_stats)
-    if config.get("genomeToDHSpeaks"):
+    if config.get("genomeToDHSpeaks") and config.get("genomeToCAGEpeaks"):
         inputs.append(dhs_cage_5prime_comparison_stats)
     if config.get("USE_MATCHED_ILLUMINA"):
         inputs.append(sr_mapping_stats)

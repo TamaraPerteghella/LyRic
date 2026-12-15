@@ -46,62 +46,74 @@ Please refer to Snakemake's [documentation](https://snakemake.readthedocs.io/en/
 
 # Input
 
+The sample annotation file (config variable `SAMPLE_ANNOT`) is the only list of samples LyRic uses. FASTQ file names are never parsed: every sample-specific property (FASTQ path, genome, sequencing technology, ...) is read from that file.
+
 ## Mandatory input
-
-### LR FASTQ files
-
-- Must be placed inside the `fastqs/` subdirectory
-- File naming scheme: **`"fastqs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.fastq.gz"`** (no spaces or special characters allowed) where:
-  - **`{techname}`** can be made up of one or more subfields, separated by a hyphen (`-`), _e.g._:
-    - `<sequencing technology>`: _e.g._ '`ont`', '`pacBio`'
-    - `<sequencing center>`: _e.g._ '`Crg`', '`Cshl`'
-    - `<library preparation protocol>`: _e.g._ '`SmartSeq2`', '`CapTrap`'
-  - **`{capDesign}`**: for sample names that didn't undergo targeted RNA capture, this field should match the following regex: `\S+preCap$`. For captured samples, this field should match the name of the capture design (up to the user but preferably a short string).
-  - **`{sizeFrac}`**: the RNA/cDNA size fraction the file corresponds to. If no size fractionation was performed, should be `0+`.
-  - **`{sampleRep}`** should match the following regex: '`(\S+)\d{2}Rep\d+`' (_e.g. `Brain01Rep1`_). The `(\S+)` prefix should match the value in the `tissue` column of the corresponding row in the sample annotation file (see [below](#sample-annotation-file)). The `\d{2}Rep\d+` suffix identifies multiple replicates of the same experiment.
-  - the file basename (_i.e._ `{techname}_{capDesign}_{sizeFrac}_{sampleRep}`) should have an exact match in the `sample_name` column of the sample annotation file (see [below](#sample-annotation-file)).
-- Note that **poly(A) tails should not have been trimmed from the input reads**, contrary to _e.g._ [PacBio's "mainstream" recommendation](https://github.com/PacificBiosciences/IsoSeq_SA3nUP/wiki/Tutorial:-Installing-and-Running-Iso-Seq-3-using-Conda). Check out the **[pb_gen workflow](https://github.com/julienlag/pb_gen)** if you need to generate LyRic-compatible PacBio Sequel FASTQs from PacBio subread BAMs.
-
-  If input reads are not polyadenylated, results will be biased in the following way:
-
-  1.  Mono-exonic transcripts will be heavily under-represented. That's because almost no mono-exonic read will make it into the HCGM set (see [glossary entry](#hcgm)).
-  2.  Transcript 3' end completeness statistics will be substantially under-estimated.
 
 ### Sample annotation file
 
 **_NOTE_**: **Never, [EVER](https://www.nature.com/articles/d41586-021-02211-4) use Excel /LibreOffice or the like to edit this file!!!** Here's a [good TSV editor](https://edit-csv.net/), also available as a [VSCode](https://code.visualstudio.com/) [extension](https://github.com/janisdd/vscode-edit-csv).
 
-This tab-separated file contains all metadata associated to each sample/input LR FASTQ file, as well as some customizable, sample-specific LyRic run parameters. Its path is controlled by config variable `SAMPLE_ANNOT`. A mock sample annotation file, named [`sample_annotations_EXAMPLE.tsv`](sample_annotations_EXAMPLE.tsv) is included in this repository.
+Tab-separated file with a header line and one row per sample (_i.e._ per LR FASTQ file). Its path is controlled by config variable `SAMPLE_ANNOT`. The file used for the test data, [`config/sample_annotations.tsv`](../config/sample_annotations.tsv), is a working example.
 
-All columns are optional, except (1) if otherwise stated below; (2) if said column is listed in config variable `sampleRepGroupBy`. The contents of each column should me mostly self-explanatory, except:
+Mandatory columns:
 
-- **`cappedSpikeIns`** (boolean, optional):
+- **`absolute_path`** (string):
 
-  `True` if the corresponding sample contains ERCC and/or SIRV spike-ins that were artificially 5'-m7G-capped before their incorporation into the library, `False` otherwise.
+  absolute path to the LR FASTQ file (gzipped) of the sample. The file name itself is free.
 
-- **`cellFrac`** (string, optional):
+- **`sample_name`** (string):
 
-  the cell fraction, _e.g._ `Cytoplasm`, `Nucleus` or `Total` (_i.e._ whole-cell extract with no cell fractionation)
+  the sample identifier. Must be unique, and must not contain '`.`', '`/`' or whitespace. It is used as the basename of all sample-specific output files (_e.g._ `output/mappings/mergedReads/<sample_name>.HiSS.tmerge...gff.gz`) and as the sample label in statistics tables and plots.
 
-- **`filter_SJ_Qscore`** (integer, **mandatory**):
+- **`genome`** (string):
 
-  minimum average Phred sequencing quality of read sequences +/- 3 nts around all their splice junctions for a spliced read to be considered high-confidence (see [glossary entry](#hcgm)) below). Example values: `10` for ONT, `30` for PacBio HiFi reads.
+  genome assembly identifier to map the sample against (_e.g._ `hg38`). Must match a genome FASTA file in `GENOMESDIR` (see [below](#genome-sequences)) and, when used, a key of config variables `genomeToAnnotGtf`, `genomeToCAGEpeaks` and `genomeToDHSpeaks`.
 
-- **`subProject`** (string, optional):
+- **`tech`** (string):
 
-  the sub-project this dataset is part of. This is useful to produce separate interactive HTML summary stats tables (see [below](#interactive-html-summary-stats-table)) for each sub-project, if desired. Can be any string except '`ALL`'.
+  sequencing technology, one of `ONT`, `pacBioSI`, `pacBioSII` (case-insensitive). Sets the minimap2 preset (`splice` for ONT, `splice:hq` for PacBio).
 
-- **`sample_name`** (string, **mandatory**):
+- **`filter_SJ_Qscore`** (integer):
 
-  should match the basename of the corresponding LR FASTQ file and should be globally unique.
+  minimum average Phred sequencing quality of read sequences +/- 3 nts around all their splice junctions for a spliced read to be considered high-confidence (see [glossary entry](#hcgm) below). Example values: `10` for ONT, `30` for PacBio HiFi reads.
 
-- **`use_matched_HiSeq`** (boolean, **mandatory**):
+Optional columns:
 
-  controls the production of HiSS files for the corresponding sample (see [glossary entry](#hiss) below).
+- **`use_matched_HiSeq`** (boolean, default `FALSE`):
+
+  if `TRUE`, the sample's splice junctions are confirmed with matched Illumina short reads, which produces HiSS files for it (see [glossary entry](#hiss) below). Requires columns `hiseq_r1` and `hiseq_r2`.
+
+- **`hiseq_r1`**, **`hiseq_r2`** (string):
+
+  absolute paths to the pair of Illumina FASTQ files matched to the sample. Must be filled for samples with `use_matched_HiSeq` set to `TRUE`; may be left empty otherwise.
+
+- **`capture_targets`** (string):
+
+  path to the capture-targeted regions of the sample (see [below](#capture-targeted-regions)). Mandatory column when config variable `CAPTURE` is `True`.
+
+- **`project`** (string):
+
+  the (sub-)project the sample belongs to. One interactive HTML summary stats table is produced per distinct value (see [below](#interactive-html-summary-stats-table)). Can be any string except '`ALL`'.
+
+- any other column (_e.g._ `cellLine`, `libraryPrep`): free sample metadata. These columns can be used to group samples (config variables `sampleRepGroupBy`, see [below](#tms-merged-across-replicates), and `plotGroupBy`, see [below](#summary-statistics-plots)) and are shown in the HTML summary stats table. [`config/sample_annotations_original_coding.tsv`](../config/sample_annotations_original_coding.tsv) is the test sample annotation file with four such columns added (`techname`, `capDesign`, `sizeFrac`, `sampleRep`), holding the fields formerly encoded in LyRic's FASTQ file names (`<techname>_<capDesign>_<sizeFrac>_<sampleRep>`).
+
+LyRic stops with an explicit error if a mandatory column is missing, a `sample_name` is duplicated or invalid, a FASTQ file does not exist, or a `tech` value is unknown.
+
+### LR FASTQ files
+
+One gzipped FASTQ file per sample, at the path given in column `absolute_path` of the sample annotation file.
+
+Note that **poly(A) tails should not have been trimmed from the input reads**, contrary to _e.g._ [PacBio's "mainstream" recommendation](https://github.com/PacificBiosciences/IsoSeq_SA3nUP/wiki/Tutorial:-Installing-and-Running-Iso-Seq-3-using-Conda). Check out the **[pb_gen workflow](https://github.com/julienlag/pb_gen)** if you need to generate LyRic-compatible PacBio Sequel FASTQs from PacBio subread BAMs.
+
+If input reads are not polyadenylated, results will be biased in the following way:
+
+1.  Mono-exonic transcripts will be heavily under-represented. That's because almost no mono-exonic read will make it into the HCGM set (see [glossary entry](#hcgm)).
+2.  Transcript 3' end completeness statistics will be substantially under-estimated.
 
 ### Genome sequences
 
-To map RNA sequencing reads against. One genome assembly per file, in (multi-)FASTA format (_i.e._ all chromosomes in separated records of a single FASTA file). Each FASTA file should be named '`<genome_id>.fa`', where `<genome_id>` is the genome assembly identifier, and should match a value in the `capDesignToGenome{}` config variable object (e.g. '`hg38`' or '`mm10`').
+To map RNA sequencing reads against. One genome assembly per file, in (multi-)FASTA format (_i.e._ all chromosomes in separated records of a single FASTA file). Each FASTA file should be named '`<genome_id>.fa`' (or '`<genome_id>.fa.gz`'), where `<genome_id>` is the genome assembly identifier used in column `genome` of the sample annotation file (e.g. '`hg38`' or '`mm10`').
 
 The path to the directory containing genome sequences is controlled by config variable `GENOMESDIR` (see [below](#mandatory-config-variables)).
 
@@ -109,13 +121,11 @@ The path to the directory containing genome sequences is controlled by config va
 
 ### Short-read Illumina FASTQ files
 
-If present, pair-ended short reads contained in these files will be used to confirm splice junctions present in the LR FASTQ files. There should be one pair of Illumina FASTQ files per `{capDesign}` inside the `fastqs/hiSeq/` subdirectory.
-
-Only needed if config variable `USE_MATCHED_ILLUMINA` is `True`.
+If present, pair-ended short reads contained in these files will be used to confirm splice junctions present in the LR FASTQ files. One pair of Illumina FASTQ files per sample, given in columns `hiseq_r1` and `hiseq_r2` of the sample annotation file, and used only for samples with `use_matched_HiSeq` set to `TRUE`.
 
 ### Reference annotation GTF
 
-Reference gene annotation file to compare LyRic's output annotation against.Controlled by config variable `genomeToAnnotGtf` (see [below](#optional-config-variables)). This file should also contain spike-in gene annotations (_e.g._ SIRV/ERCC) if your samples include those.
+Reference gene annotation file to compare LyRic's output annotation against. Controlled by config variable `genomeToAnnotGtf` (see [below](#optional-config-variables)). This file should also contain spike-in gene annotations (_e.g._ SIRV/ERCC) if your samples include those.
 
 Only needed if any of config variables `produceStatPlots`, `produceTrackHub` and `produceHtmlStatsTable` are `True`.
 
@@ -130,49 +140,39 @@ Controlled by config variable `SIRVinfo` (see [below](#optional-config-variables
 ### Repeat annotation file
 
 RepeatMasker BED file, containing the coordinates of repeat regions to compare TMs against. Can be easily downloaded from the UCSC Table Browser.
-BED files should be named '`<genome_id>.repeatMasker.bed`', where `<genome_id>` is the genome assembly identifier, and should match a value in the `capDesignToGenome{}` config variable object (e.g. '`hg38`' or '`mm10`'). The path to the directory containing repeat files is controlled by config variable `REPEATMASKER_DIR` (see [below](#optional-config-variables)).
+BED files should be named '`<genome_id>.repeatMasker.bed`', where `<genome_id>` is the genome assembly identifier used in column `genome` of the sample annotation file (e.g. '`hg38`' or '`mm10`'). The path to the directory containing repeat files is controlled by config variable `REPEATMASKER_DIR` (see [below](#optional-config-variables)).
 
-Only needed if any of config variables `produceStatPlots` and `produceHtmlStatsTable` are `True`.
+Only used by the interactive HTML summary stats table (novel loci QC columns). Without it, those columns are left out of the table.
 
 ### Capture-targeted regions
 
-GTF file of non-overlapping capture-targeted regions for each (post-capture) `{capDesign}`. Only for RNA capture samples. Each region should be identified by its `transcript_id` and labelled using the `gene_type` GFF attribute to group features into target types (_e.g._ by gene biotype).
+GTF file of non-overlapping capture-targeted regions. Only for RNA capture samples. Each region should be identified by its `transcript_id` and labelled using the `gene_type` GFF attribute to group features into target types (_e.g._ by gene biotype).
 
-Filepath is controlled by config variable `capDesignToTargetsGff` (see [below](#optional-config-variables)).
+Filepath is given per sample in column `capture_targets` of the sample annotation file.
 
-Only needed if any of config variables `produceStatPlots`, `produceTrackHub` and `produceHtmlStatsTable` are `True`, and `CAPTURE` is `True`.
+Only needed if config variable `CAPTURE` is `True`.
 
 # Workflow configuration variables
 
-The following config variables are user-customizable. These can be set either via a config file (Snakemake's `--configfile FILE` option) or directly via command line options (`--config [KEY=VALUE [KEY=VALUE ...]]]`). See [Snakemake's CLI's documentation](https://snakemake.readthedocs.io/en/stable/executing/cli.html) for more details.
+The following config variables are user-customizable. These can be set either via a config file (Snakemake's `--configfile FILE` option) or directly via command line options (`--config [KEY=VALUE [KEY=VALUE ...]]]`). See [Snakemake's CLI's documentation](https://snakemake.readthedocs.io/en/stable/executing/cli.html) for more details. [`config/default.yaml`](../config/default.yaml) is the configuration used for the test data.
 
 ## Mandatory config variables
 
-- **`capDesignToGenome`** (dictionary/JSON object):
+- **`exonOverhangTolerance`** (integer):
 
-  **_key_**: capture design identifier (`{capDesign}`)
-
-  **_value_**: corresponding genome assembly identifier (_e.g._ `hg38`, `mm10`)
-
-- **`CAPTURE`** (boolean):
-
-  set to '`True`' if some of your data underwent RNA capture and you want to obtain related target coverage statistics etc.
+  exon overhang tolerance used by tmerge when merging reads into TMs.
 
 - **`GENOMESDIR`** (string):
 
   the path to the directory containing the genome multifastas to map the sequencing reads against (see [corresponding section above](#genome-sequences) for format requirements). Note that you should have write permissions inside this directory, to allow LyRic to build various genome indices in it.
 
-- **`produceHtmlStatsTable`** (boolean):
+- **`minimumTmergeReadSupport`** (list/JSON array):
 
-  set to '`True`' if you want LyRic to produce interactive HTML summary tables containing various sample-specific statistics (see [below](#interactive-html-summary-stats-table)).
+  minimum number(s) of reads supporting a TM. Output files are produced for each value (`min<N>reads` in file names).
 
-- **`produceStatPlots`** (boolean):
+- **`PROJECT_NAME`** (string):
 
-  set to '`True`' if you want LyRic to produce summary statistics plots (see [below](#summary-statistics-plots)).
-
-- **`produceTrackHub`** (boolean):
-
-  set to '`True`' if you want LyRic to produce a UCSC Track Hub based on your data (see [below](#ucsc-track-hub)).
+  a short identifier to name your UCSC track hub and suffix your cluster job names with.
 
 - **`SAMPLE_ANNOT`** (string):
 
@@ -180,33 +180,13 @@ The following config variables are user-customizable. These can be set either vi
 
 - **`sampleRepGroupBy`** (list/JSON array):
 
-  list of columns in the sample annotation file used to combine `{sampleReps}` into groups of samples. Usually, this is the combination of experimental metadata properties that form a distinct group of replicates to group by. This list is used to merge TMs from distinct `{sampleReps}`. See [below](#tms-merged-across-replicates) for further details.
-
-- **`PROJECT_NAME`** (string):
-
-  a short identifier to name your UCSC track hub and suffix your cluster job names with.
-
-- **`USE_MATCHED_ILLUMINA`** (boolean):
-
-  whether to use `{capDesign}`-matched Illumina FASTQs to confirm LR splice junctions.
+  list of columns of the sample annotation file used to group samples, _e.g._ replicates of the same experiment. TMs are merged within each group (see [below](#tms-merged-across-replicates)). Columns absent from the sample annotation file are ignored (with a warning); an empty list, or a list of absent columns, means no grouping.
 
 ## Optional config variables
 
-- **`capDesignToCapDesign`** (dictionary/JSON object):
+- **`CAPTURE`** (boolean, default `False`):
 
-  **_key_**: pre- or post-capture design identifier (`{capDesign}`)
-
-  **_value_**: corresponding post-capture design identifier.
-
-  Only needed if config variable `CAPTURE` is `True`.
-
-- **`capDesignToTargetsGff`** (dictionary/JSON object):
-
-  **_key_**: capture design identifier (`{capDesign}`)
-
-  **_value_**: path to non-overlapping capture-targeted regions in `{capDesign}`, in GFF format.
-
-  Only needed if config variable `CAPTURE` is `True`.
+  set to '`True`' if some of your data underwent RNA capture and you want to obtain related target coverage statistics etc. Requires column `capture_targets` in the sample annotation file.
 
 - **`genomeToAnnotGtf`** (dictionary/JSON object):
 
@@ -232,6 +212,26 @@ The following config variables are user-customizable. These can be set either vi
 
   Only needed if any of config variables `produceStatPlots` and `produceHtmlStatsTable` are `True`.
 
+- **`GROUP_PLOTS`** (boolean, default `False`):
+
+  set to '`True`' to also plot groups of samples together, as defined by config variable `plotGroupBy` (see [below](#summary-statistics-plots)). Only with `produceStatPlots`.
+
+- **`plotGroupBy`** (list/JSON array):
+
+  sample annotation columns defining the plot groups when `GROUP_PLOTS` is `True`: samples with identical values in all these columns are plotted together. The columns must be added to the sample annotation file beforehand; absent columns are ignored (with a warning), and if none is present no grouped plots are made.
+
+- **`produceHtmlStatsTable`** (boolean, default `False`):
+
+  set to '`True`' if you want LyRic to produce interactive HTML summary tables containing various sample-specific statistics (see [below](#interactive-html-summary-stats-table)).
+
+- **`produceStatPlots`** (boolean, default `False`):
+
+  set to '`True`' if you want LyRic to produce summary statistics plots (see [below](#summary-statistics-plots)).
+
+- **`produceTrackHub`** (boolean, default `False`):
+
+  set to '`True`' if you want LyRic to produce a UCSC Track Hub based on your data (see [below](#ucsc-track-hub)).
+
 - **`PROJECT_CONTACT_EMAIL`** (string):
 
   your contact email (to include in UCSC Track Hub Data). Only needed if config variable `produceTrackHub` is `True`.
@@ -244,7 +244,7 @@ The following config variables are user-customizable. These can be set either vi
 
   The path to the directory where repeatMasker BED files are located (see relevant section [above](#repeat-annotation-file)).
 
-  Only needed if any of config variables `produceStatPlots` and `produceHtmlStatsTable` are `True`.
+  Only used if config variable `produceHtmlStatsTable` is `True`.
 
 - **`SIRVinfo`** (string):
 
@@ -257,6 +257,10 @@ The following config variables are user-customizable. These can be set either vi
   the base URL of the UCSC Track Hub. It should point to `./output/trackHub/` on your web server.
 
   Only needed if config variable `produceTrackHub` is `True`.
+
+- **`USE_MATCHED_ILLUMINA`** (boolean, default `False`):
+
+  set to '`True`' to produce the Illumina short-read mapping and splice junction statistics plots (only with `produceStatPlots`). Which samples use matched Illumina reads is set per sample by column `use_matched_HiSeq` of the sample annotation file.
 
 # Output
 
@@ -272,43 +276,31 @@ All reads and transcripts are collapsed/merged using [tmerge](https://github.com
 
 (Output directory: `output/mappings/mergedReads/`)
 
-One GTF file per input FASTQ.
+One set of GTF files per sample, named after its `sample_name`:
 
-**_(missing section)_**
+`<sample_name>.HiSS.tmerge.min<N>reads.splicing_status-<all|spliced|unspliced>.endSupport-<all|cagePolyASupported>.gff.gz`
+
+`endSupport-cagePolyASupported` files are only produced if config variable `genomeToCAGEpeaks` is set.
 
 ### TMs merged across replicates
 
 (Output directory: `output/mappings/mergedReads/groupedSampleReps/`)
 
-Samples-specific TMs can be further merged across samples according to config variable `sampleRepGroupBy`. The output transcriptome files will be named based on the column values used to group by. For example, given [`config_EXAMPLE.json`](config_EXAMPLE.json) and [`sample_annotations_EXAMPLE.tsv`](sample_annotations_EXAMPLE.tsv):
+Samples-specific TMs can be further merged across samples according to config variable `sampleRepGroupBy`. Samples with identical values in all `sampleRepGroupBy` columns form one group; the group's files are named after those values joined by '`_`'. For example, with `sampleRepGroupBy: [tech, cellLine]` and the test sample annotation file ([`config/sample_annotations.tsv`](../config/sample_annotations.tsv)):
 
-- Samples
+- sample `ont_HpreCap_0+_30PE2HG01928Q701Rep1` (`tech` = `ONT`, `cellLine` = `PE2HG01928`) produces group `ONT_PE2HG01928`, _e.g._ `ONT_PE2HG01928.min2reads.splicing_status-all.endSupport-all.gff.gz`.
 
-  `pacBioSII-Uci-SmartSeq2_HpreCap_0+_Mix01Rep2` and
+- samples sharing the same `tech` and `cellLine` would be merged into the same group file.
 
-  `pacBioSII-Uci-SmartSeq2_HpreCap_0+_Mix03Rep2`
-
-  would be merged into:
-
-  `pacBioSII_SmartSeq2_Human_HpreCap_0+_Mix_Total_Maxima`
-
-- Samples
-
-  `ont-Crg-CapTrap_HpreCap_0+_HEK293T01Rep2` and
-
-  `ont-Crg-CapTrap_HpreCap_0+_HEK293T01Rep3`
-
-  would be merged into:
-
-  `ONT_CapTrap_Human_HpreCap_0+_HEK293T_Total_PrimeScriptII`
-
-- All other samples will be left untouched, as they correspond to singleton replicates. Note that in that latter case, a file (identical in content to the input sample-specific TM file) would be created in the output directory anyway, following the file naming scheme described above.
+Groups with a single sample are produced too (identical in content to the input sample-specific TM file). If none of the `sampleRepGroupBy` columns is present in the sample annotation file, no grouped files are produced.
 
 ## Summary statistics plots
 
 (Output directory: `./output/plots/`)
 
-Controlled by config variable '`produceStatPlots`': boolean. If `True`, multiple statistics plots in PNG format will be output inside the output directory.
+Controlled by config variable '`produceStatPlots`': boolean. If `True`, multiple statistics plots (PNG, PDF and SVG) will be output inside the output directory, one set per sample: `./output/plots/<statistic>/<sample_name>.<...>`. The underlying per-sample tables are in `./output/statsFiles/tmp/`, and tables aggregating all samples (first column `sample_name`) in `./output/statsFiles/all.*`.
+
+If config variable `GROUP_PLOTS` is `True`, the plots based on the aggregated tables (all except read length and the DHS/CAGE Venn diagrams) are also made per group of samples, with one facet per sample: `./output/plots/<statistic>/grouped/<group>.<...>`. Groups are formed by the sample annotation columns listed in config variable `plotGroupBy`, and named after their values joined by '`_`' ('`.`', '`/`' and spaces replaced by '`-`'); samples with an empty value in one of these columns are left out of grouped plots. For example, with `plotGroupBy: [techname, capDesign, sizeFrac]` and [`config/sample_annotations_original_coding.tsv`](../config/sample_annotations_original_coding.tsv), both test samples are plotted together in `./output/plots/<statistic>/grouped/ont_HpreCap_0+.<...>`, as the former `bySampleRep` plots.
 
 **_(incomplete section)_**
 
@@ -318,7 +310,7 @@ Controlled by config variable '`produceStatPlots`': boolean. If `True`, multiple
 
 Production of the interactive HTML summary table is controlled by config variable '`produceHtmlStatsTable`' variable. If set to `True`, detailed reports containing various per-sample statistics will be produced in the output directory.
 
-LyRic will produce one table per distinct `subProject` value in the input sample annotation file (as long as those correspond to actual input FASTQ files) (`./output/html/summary_table_{subProject}.html`), plus a global one containing info for all samples (`./output/html/summary_table_ALL.html`)
+LyRic will produce one table per distinct value of the optional `project` column of the sample annotation file (`./output/html/summary_table_min<N>reads_<project>.html`), plus a global one containing info for all samples (`./output/html/summary_table_min<N>reads_ALL.html`). `./output/html/index.html` links to all of them. Each row is a sample; the sample annotation columns (except file paths) are shown next to the statistics.
 
 For each interactive HTML summary stats table, an accompanying TSV file with the same basename and the `.tsv` extension will also be produced. It contains the same data as the HTML table, in an easily parsable tab-separated format.
 
@@ -328,9 +320,18 @@ For each interactive HTML summary stats table, an accompanying TSV file with the
 
 (Output directory: `./output/trackHub/`)
 
-Controlled by config variable '`produceTrackHub`' (boolean). If true, LyRic will generate a UCSC Track Hub structure in the corresponding output directory. The URL of the resulting Track Hub directory (i.e. where the Genome Browser should fetch the `hub.txt` file is controlled by config variable `TRACK_HUB_BASE_URL`.
+Controlled by config variable '`produceTrackHub`' (boolean). If true, LyRic will generate a UCSC Track Hub structure in the corresponding output directory. The URL of the resulting Track Hub directory (i.e. where the Genome Browser should fetch the `hub.txt` file) is controlled by config variable `TRACK_HUB_BASE_URL`.
 
-**_(missing section)_**
+Structure:
+
+- `hub.txt`, `genomes.txt`, and one `<genome>/trackDb.txt` per genome of the sample annotation file.
+- `dataFiles/`: the files the tracks point to (BAM + index, bigBed and GFF of TMs, per sample).
+
+In each `trackDb.txt`, all tracks are under one super-track (`lyric`), containing:
+
+- composite track `lyric_output`: per sample, the read alignments (BAM), the TMs and, if `genomeToCAGEpeaks` is set, the full-length (CAGE + polyA-supported) TMs, for each value of `minimumTmergeReadSupport`. Tracks can be filtered by sample, type and minimum read support.
+- composite track `lyric_targets` (only if `CAPTURE` is `True`): capture-targeted regions, per sample.
+- composite track `lyric_hiSeq_output` (only if a sample has `use_matched_HiSeq` set to `TRUE`): Illumina read alignments, per sample.
 
 # Glossary / Abbreviations
 
@@ -351,7 +352,7 @@ Produced by snakemake rule `highConfidenceReads`.
 
 **Hi**-**S**eq-**S**upported read mappings.
 
-Those correspond to [HCGMs](##hcgm) that have all their splice junctions supported by at least one split read in the corresponding `{capDesign}`-matched HiSeq sample, **if `use_matched_HiSeq` is set to `true`** for the corresponding sample in the sample annotation file (`config[SAMPLE_ANNOT]`). If `use_matched_HiSeq` is `false`, HiSS reads are exactly equivalent to HCGMs.
+Those correspond to [HCGMs](##hcgm) that have all their splice junctions supported by at least one split read in the Illumina reads matched to the sample (columns `hiseq_r1`/`hiseq_r2`), **if `use_matched_HiSeq` is set to `true`** for the corresponding sample in the sample annotation file (`config[SAMPLE_ANNOT]`). If `use_matched_HiSeq` is `false`, HiSS reads are exactly equivalent to HCGMs.
 
 Produced by Snakemake rule `getHiSeqSupportedHCGMs`.
 

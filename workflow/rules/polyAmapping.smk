@@ -1,10 +1,10 @@
 
 rule bamToSam:
     input:
-        "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/mappings/longReadMapping/{sample}.bam",
     output:
         temp(
-            "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sam"
+            "output/mappings/longReadMapping/{sample}.sam"
         ),
     conda:
         "../envs/xtools_env.yml"
@@ -19,14 +19,14 @@ mv {TMPDIR}/$uuid.sam {output}
 
 rule polyAmapping:
     input:
-        reads="output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.sam",
+        reads="output/mappings/longReadMapping/{sample}.sam",
         genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
+        + sampleAnnotDict[wildcards.sample]["genome"]
         + ".sorted.fa",
     params:
         minAcontent=0.8,
     output:
-        "output/mappings/polyAmapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsites.bed.gz",
+        "output/mappings/polyAmapping/{sample}.polyAsites.bed.gz",
     conda:
         "../envs/perl_env.yml"
     shell:
@@ -40,10 +40,10 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule removePolyAERCCs:
     input:
-        "output/mappings/polyAmapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsites.bed.gz",
+        "output/mappings/polyAmapping/{sample}.polyAsites.bed.gz",
     output:
         temp(
-            "output/mappings/removePolyAERCCs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsitesNoErcc.tmp.bed"
+            "output/mappings/removePolyAERCCs/{sample}.polyAsitesNoErcc.tmp.bed"
         ),
     shell:
         """
@@ -55,9 +55,9 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getPolyAreadsList:
     input:
-        "output/mappings/removePolyAERCCs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsitesNoErcc.bed",
+        "output/mappings/removePolyAERCCs/{sample}.polyAsitesNoErcc.bed",
     output:
-        "output/mappings/getPolyAreadsList/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAreads.list",
+        "output/mappings/getPolyAreadsList/{sample}.polyAreads.list",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -68,19 +68,19 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getPolyAreadsStats:
     input:
-        mappedReads="output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
-        polyAreads="output/mappings/getPolyAreadsList/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAreads.list",
+        mappedReads="output/mappings/longReadMapping/{sample}.bam",
+        polyAreads="output/mappings/getPolyAreadsList/{sample}.polyAreads.list",
     conda:
         "../envs/xtools_env.yml"
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAreads.stats.tsv",
+        + "tmp/{sample}.polyAreads.stats.tsv",
     shell:
         """
 uuidTmpOut=$(uuidgen)
 mapped=$(samtools view -F4 {input.mappedReads} |cut -f1|sort -T {TMPDIR} |uniq|wc -l)
 polyA=$(cat {input.polyAreads} | wc -l)
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$mapped\t$polyA" | awk '{{print $0"\t"$6/$5}}' > {TMPDIR}/$uuidTmpOut
+echo -e "{wildcards.sample}\t$mapped\t$polyA" | awk '{{print $0"\t"$3/$2}}' > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 
         """
@@ -90,20 +90,16 @@ rule aggPolyAreadsStats:
     input:
         expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAreads.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.polyAreads.stats.tsv",
+            sample=SAMPLES,
         ),
     output:
         "output/statsFiles/" + "all.polyAreads.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
-cat {input} | awk '{{print $1"\t"$2"\t"$3"\t"$4"\tnonPolyA\t"$5-$6"\t"($5-$6)/$5"\n"$1"\t"$2"\t"$3"\t"$4"\tpolyA\t"$6"\t"$6/$5}}' | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
+cat {input} | awk '{{print $1"\tnonPolyA\t"$2-$3"\t"($2-$3)/$2"\n"$1"\tpolyA\t"$3"\t"$3/$2}}' | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -114,15 +110,10 @@ rule plotAllPolyAreadsStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "polyAreads.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAreads.stats"
+            + "polyAreads.stats/{plotUnit}.polyAreads.stats"
         ),
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     conda:
         "../envs/R_env.yml"
     shell:
@@ -174,9 +165,9 @@ R_SCRIPT
 
 rule clusterPolyAsites:
     input:
-        "output/mappings/removePolyAERCCs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsitesNoErcc.bed",
+        "output/mappings/removePolyAERCCs/{sample}.polyAsitesNoErcc.bed",
     output:
-        "output/mappings/clusterPolyAsites/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsites.clusters.bed",
+        "output/mappings/clusterPolyAsites/{sample}.polyAsites.clusters.bed",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -189,12 +180,12 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule makePolyABigWigs:
     input:
-        sites="output/mappings/removePolyAERCCs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsitesNoErcc.bed",
+        sites="output/mappings/removePolyAERCCs/{sample}.polyAsitesNoErcc.bed",
         genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
+        + sampleAnnotDict[wildcards.sample]["genome"]
         + ".sorted.genome",
     output:
-        "output/mappings/makePolyABigWigs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.polyAsitesNoErcc.{strand}.bw",
+        "output/mappings/makePolyABigWigs/{sample}.polyAsitesNoErcc.{strand}.bw",
     conda:
         "../envs/xtools_env.yml"
     shell:

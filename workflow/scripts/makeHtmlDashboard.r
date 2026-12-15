@@ -28,23 +28,15 @@ allNtCoverageStats=args[15]
 
 print(paste("Output: ", outputHtml))
 
-concatMetadata <- function(df){
-	head(df)
-	return(mutate(df, sample_name=paste(seqTech, capDesign, sizeFrac, sampleRep, sep='_'), seqTech=NULL, capDesign=NULL, sizeFrac=NULL, sampleRep=NULL))
-}
-
 dat <- read.table(allReadLengths, header=TRUE, sep='\t')
-dat <- concatMetadata(dat)
 
 sampleAnnot <- read.table(inputSampleAnnotation, header=TRUE, sep='\t')
 
 fastqTimestamps <- read.table(allFastqTimeStamps, header=TRUE, sep='\t')
 mappingStats <- read.table(allBasicMappingStats, header=TRUE, sep='\t')
-mappingStats <- concatMetadata(mappingStats)
 mappingStats <- select(mappingStats, -totalReads)
 
 hissStats <- read.table(allHissStats, header=TRUE, sep='\t')
-hissStats <- concatMetadata(hissStats)
 hissStats <- spread(hissStats, category, count)
 hissStats <- rename(hissStats, HCGMspliced='HCGM-spliced', HCGMmono='HCGM-mono')
 hissStats <- mutate(hissStats, percentHcgmSpliced=HCGMspliced/(HCGMmono+HCGMspliced))
@@ -53,11 +45,9 @@ hissStats <- rename(hissStats, '% spliced HCGMs' = percentHcgmSpliced)
 
 mergedStats <- read.table(allMergedStats, header=TRUE, sep='\t')
 mergedStats <- spread(mergedStats, category, count)
-mergedStats <- concatMetadata(mergedStats)
 
 if(allMatureRnaLengthStats != '/dev/null') {
 	tmLengthStats <- read.table(allMatureRnaLengthStats, header=TRUE, sep='\t')
-	tmLengthStats <- concatMetadata(tmLengthStats)
 	tmLengthStats <- filter(tmLengthStats, category=='CLS_TMs')
 	tmMedLengthStats <- spread(select(tmLengthStats, -max), category, med)
 	tmMedLengthStats <- rename(tmMedLengthStats, 'TM median length'=CLS_TMs)
@@ -68,7 +58,6 @@ if(allMatureRnaLengthStats != '/dev/null') {
 
 if(allTmergeVsSirvStats != '/dev/null') {
 	sirvAccuracyStats <- read.table(allTmergeVsSirvStats, header=TRUE, sep='\t')
-	sirvAccuracyStats <- concatMetadata(sirvAccuracyStats)
 	sirvAccuracyStats <- filter(sirvAccuracyStats, level=='Transcript')
 	sirvAccuracyStats <- spread(select(sirvAccuracyStats, -level), metric, value)
 	sirvAccuracyStats <- rename(sirvAccuracyStats, 'SIRV Tx Sn' = 'Sn')
@@ -80,13 +69,11 @@ if(allCagePolyASupportStats != '/dev/null') {
 	cagePolyASupportStats <- select(cagePolyASupportStats, -count)
 	cagePolyASupportStats <- spread(cagePolyASupportStats, category, percent)
 	cagePolyASupportStats <- select(cagePolyASupportStats, -cageOnly, -noCageNoPolyA, -polyAOnly)
-	cagePolyASupportStats <- concatMetadata(cagePolyASupportStats)
 	cagePolyASupportStats <- rename(cagePolyASupportStats, '% FL TMs' = cageAndPolyA)
 }
 
 if(allNovelLociStats != '/dev/null') {
 	novelLociStats <- read.table(allNovelLociStats, header=TRUE, sep='\t')
-	novelLociStats <- concatMetadata(novelLociStats)
 	novelLociStats <- select(novelLociStats, -percent)
 	novelLociStats <- spread(novelLociStats, category, count)
 	novelLociStats <- rename(novelLociStats, 'novelIntergenicLoci'=intergenic, 'novelIntronicLoci'=intronic)
@@ -97,7 +84,6 @@ if(allNovelLociStats != '/dev/null') {
 
 if(allNovelFlLociStats != '/dev/null') {
 	novelFlLociStats <- read.table(allNovelFlLociStats, header=TRUE, sep='\t')
-	novelFlLociStats <- concatMetadata(novelFlLociStats)
 	novelFlLociStats <- select(novelFlLociStats, -percent)
 	novelFlLociStats <- spread(novelFlLociStats, category, count)
 	novelFlLociStats <- rename(novelFlLociStats, 'novelIntergenicFlLoci'=intergenic, 'novelIntronicFlLoci'=intronic)
@@ -107,7 +93,6 @@ if(allNovelFlLociStats != '/dev/null') {
 
 if(allNovelLociQcStats != '/dev/null') {
 	novelLociQcStats <- read.table(allNovelLociQcStats, header=TRUE, sep='\t')
-	novelLociQcStats <- concatMetadata(novelLociQcStats)
 	novelLociQcStats <- mutate(novelLociQcStats, countSpliced=total-countMono, percentSpliced=1-percentMono)
 	novelLociQcStats <- select(novelLociQcStats, -total, -minLengthAllTms, -minLengthMonoTms, -minLengthSplicedTms, -countMono, -percentMono)
 	novelLociQcStats <- relocate(novelLociQcStats, percentSpliced, .after=countSpliced)
@@ -116,7 +101,6 @@ if(allNovelLociQcStats != '/dev/null') {
 
 if(allNovelFlLociQcStats != '/dev/null') {
 	novelFlLociQcStats <- read.table(allNovelFlLociQcStats, header=TRUE, sep='\t')
-	novelFlLociQcStats <- concatMetadata(novelFlLociQcStats)
 	novelFlLociQcStats <- mutate(novelFlLociQcStats, countSpliced=total-countMono, percentSpliced=1-percentMono)
 	novelFlLociQcStats <- select(novelFlLociQcStats, -total, -minLengthAllTms, -minLengthMonoTms, -minLengthSplicedTms, -countMono, -percentMono)
 	novelFlLociQcStats <- relocate(novelFlLociQcStats, percentSpliced, .after=countSpliced)
@@ -126,7 +110,6 @@ if(allNovelFlLociQcStats != '/dev/null') {
 
 if(allNtCoverageStats != '/dev/null') {
 	ntCoverageStats <- read.table(allNtCoverageStats, header=TRUE, sep='\t')
-	ntCoverageStats <- concatMetadata(ntCoverageStats)
 	ntCoverageStats <- filter(ntCoverageStats, splicingStatus=="all")
 	ntCoverageStats <- select(ntCoverageStats, -splicingStatus)
 	ntCoverageSummary <- ntCoverageStats %>% group_by(sample_name) %>% summarise(sum=sum(nt_coverage_count))
@@ -193,47 +176,58 @@ if(allNovelLociStats != '/dev/null') {
 	dat <- relocate(dat, '# novel loci per million mapped reads', .after=novelLoci)
 }
 if(allNovelFlLociStats != '/dev/null') {
-	dat <- mutate(dat, '# FL spliced novel loci per million mapped reads' = countFlLociSpliced / (mappedReads/1000000) )
-	dat <- rename(dat, '# FL spliced novel loci'=countFlLociSpliced)
-	dat <- relocate(dat, '# FL spliced novel loci per million mapped reads', .after='# FL spliced novel loci')
+	if(allNovelFlLociQcStats != '/dev/null') {
+		dat <- mutate(dat, '# FL spliced novel loci per million mapped reads' = countFlLociSpliced / (mappedReads/1000000) )
+		dat <- rename(dat, '# FL spliced novel loci'=countFlLociSpliced)
+		dat <- relocate(dat, '# FL spliced novel loci per million mapped reads', .after='# FL spliced novel loci')
+	}
 	dat <- mutate(dat, '% novel loci FL'= novelFlLoci/novelLoci)
 	dat <- relocate(dat, '% novel loci FL', .after=novelFlLoci)
-	dat <- rename(dat, '# novel loci'=novelLoci, '% novel loci intergenic' = percentIntergenicNovelLoci, '# novel loci FL'=novelFlLoci, '# spliced novel loci'=countSpliced, '% spliced novel loci'=percentSpliced, '# novel loci on repeats'=countRepeats, '% novel loci on repeats'=percentRepeats, 'median length all TMs (novel loci)'=medianLengthAllTms, 'max length all TMs (novel loci)'=maxLengthAllTms, 'median length monoexonic TMs (novel loci)'=medianLengthMonoTms, 'max length monoexonic TMs (novel loci)'=maxLengthMonoTms, 'median length spliced TMs (novel loci)'=medianLengthSplicedTms, 'max length spliced TMs (novel loci)'=maxLengthSplicedTms)
-	dat <- relocate(dat, '# spliced novel loci', '% spliced novel loci', .after='% novel loci intergenic')
+	# QC columns (countSpliced, countRepeats, ...) exist only with RepeatMasker input
+	dat <- rename(dat, any_of(c('# novel loci'='novelLoci', '% novel loci intergenic'='percentIntergenicNovelLoci', '# novel loci FL'='novelFlLoci', '# spliced novel loci'='countSpliced', '% spliced novel loci'='percentSpliced', '# novel loci on repeats'='countRepeats', '% novel loci on repeats'='percentRepeats', 'median length all TMs (novel loci)'='medianLengthAllTms', 'max length all TMs (novel loci)'='maxLengthAllTms', 'median length monoexonic TMs (novel loci)'='medianLengthMonoTms', 'max length monoexonic TMs (novel loci)'='maxLengthMonoTms', 'median length spliced TMs (novel loci)'='medianLengthSplicedTms', 'max length spliced TMs (novel loci)'='maxLengthSplicedTms')))
+	if(allNovelLociQcStats != '/dev/null') {
+		dat <- relocate(dat, '# spliced novel loci', '% spliced novel loci', .after='% novel loci intergenic')
+	}
+}
+
+# format a column only if it is present (some inputs are optional)
+formatColumn <- function(df, column, formatter) {
+	if (column %in% names(df)) df[[column]] <- formatter(df[[column]], digits=0)
+	return(df)
 }
 
 dat <- select(dat, -mappedReads)
 if(allNovelFlLociStats != '/dev/null') {
-	dat$'# novel loci' <- comma(dat$'# novel loci', digits=0)
-	dat$'# novel loci per million mapped reads' <- comma(dat$'# novel loci per million mapped reads', digits=0)
-	dat$'% novel loci intergenic' <- percent(dat$'% novel loci intergenic', digits=0)
-	dat$'% novel loci FL' <- percent(dat$'% novel loci FL', digits=0)
-	dat$'# novel loci FL' <- comma(dat$'# novel loci FL', digits=0)
-	dat$'# spliced novel loci' <- comma(dat$'# spliced novel loci', digits=0)
-	dat$'% spliced novel loci' <- percent(dat$'% spliced novel loci', digits=0)
-	dat$'# novel loci on repeats' <- comma(dat$'# novel loci on repeats', digits=0)
-	dat$'% novel loci on repeats' <- percent(dat$'% novel loci on repeats', digits=0)
-	dat$'# FL spliced novel loci per million mapped reads'<- comma(dat$'# FL spliced novel loci per million mapped reads', digits=0)
+	dat <- formatColumn(dat, '# novel loci', comma)
+	dat <- formatColumn(dat, '# novel loci per million mapped reads', comma)
+	dat <- formatColumn(dat, '% novel loci intergenic', percent)
+	dat <- formatColumn(dat, '% novel loci FL', percent)
+	dat <- formatColumn(dat, '# novel loci FL', comma)
+	dat <- formatColumn(dat, '# spliced novel loci', comma)
+	dat <- formatColumn(dat, '% spliced novel loci', percent)
+	dat <- formatColumn(dat, '# novel loci on repeats', comma)
+	dat <- formatColumn(dat, '% novel loci on repeats', percent)
+	dat <- formatColumn(dat, '# FL spliced novel loci per million mapped reads', comma)
 }
 
 if(allNovelFlLociStats != '/dev/null') {
-	dat$'median length all TMs (novel loci)' <- comma(dat$'median length all TMs (novel loci)', digits=0)
-	dat$'max length all TMs (novel loci)' <- comma(dat$'max length all TMs (novel loci)', digits=0)
-	dat$'median length monoexonic TMs (novel loci)' <- comma(dat$'median length monoexonic TMs (novel loci)', digits=0)
-	dat$'max length monoexonic TMs (novel loci)' <- comma(dat$'max length monoexonic TMs (novel loci)', digits=0)
-	dat$'median length spliced TMs (novel loci)' <- comma(dat$'median length spliced TMs (novel loci)', digits=0)
-	dat$'max length spliced TMs (novel loci)' <- comma(dat$'max length spliced TMs (novel loci)', digits=0)
-	dat$'# FL spliced novel loci' <- comma(dat$'# FL spliced novel loci', digits=0)
-	dat$'% FL spliced novel loci' <- percent(dat$ '% FL spliced novel loci', digits=0)
-	dat$'# FL novel loci on repeats' <- comma(dat$'# FL novel loci on repeats', digits=0)
-	dat$'% FL novel loci on repeats'  <- percent(dat$'% FL novel loci on repeats', digits=0)
-	dat$'median length all TMs (FL novel loci)' <- comma(dat$'median length all TMs (FL novel loci)', digits=0)
-	dat$'max length all TMs (FL novel loci)' <- comma(dat$'max length all TMs (FL novel loci)', digits=0)
-	dat$'median length monoexonic TMs (FL novel loci)' <- comma(dat$'median length monoexonic TMs (FL novel loci)', digits=0)
-	dat$'max length monoexonic TMs (FL novel loci)' <- comma(dat$'max length monoexonic TMs (FL novel loci)', digits=0)
-	dat$'median length spliced TMs (FL novel loci)' <- comma(dat$'median length spliced TMs (FL novel loci)', digits=0)
-	dat$'max length spliced TMs (FL novel loci)' <- comma(dat$'max length spliced TMs (FL novel loci)', digits=0)
-	dat$'% FL TMs' <- percent(dat$'% FL TMs', digits=0)
+	dat <- formatColumn(dat, 'median length all TMs (novel loci)', comma)
+	dat <- formatColumn(dat, 'max length all TMs (novel loci)', comma)
+	dat <- formatColumn(dat, 'median length monoexonic TMs (novel loci)', comma)
+	dat <- formatColumn(dat, 'max length monoexonic TMs (novel loci)', comma)
+	dat <- formatColumn(dat, 'median length spliced TMs (novel loci)', comma)
+	dat <- formatColumn(dat, 'max length spliced TMs (novel loci)', comma)
+	dat <- formatColumn(dat, '# FL spliced novel loci', comma)
+	dat <- formatColumn(dat, '% FL spliced novel loci', percent)
+	dat <- formatColumn(dat, '# FL novel loci on repeats', comma)
+	dat <- formatColumn(dat, '% FL novel loci on repeats', percent)
+	dat <- formatColumn(dat, 'median length all TMs (FL novel loci)', comma)
+	dat <- formatColumn(dat, 'max length all TMs (FL novel loci)', comma)
+	dat <- formatColumn(dat, 'median length monoexonic TMs (FL novel loci)', comma)
+	dat <- formatColumn(dat, 'max length monoexonic TMs (FL novel loci)', comma)
+	dat <- formatColumn(dat, 'median length spliced TMs (FL novel loci)', comma)
+	dat <- formatColumn(dat, 'max length spliced TMs (FL novel loci)', comma)
+	dat <- formatColumn(dat, '% FL TMs', percent)
 }
 
 dat <- relocate(dat, 'merge rate', .after=mergedTMs)
@@ -282,8 +276,6 @@ dat <- rename(dat, 'median read length' = median)
 dat <- rename(dat, 'mean read length' = mean)
 dat <- rename(dat, 'max read length (FASTQ)' = max)
 dat <- rename(dat, '% mapped reads'=percentMappedReads)
-dat <- rename(dat, 'seq platform' = seqPlatform)
-dat <- rename(dat, 'capture design' = captureDesign)
 dat <- rename(dat, '# HCGM reads' = HCGMreads)
 dat <- rename(dat, '# merged TMs (min. 2 reads)' =mergedTMs)
 
@@ -328,15 +320,17 @@ tb <- formattable(dat,
 )
 ) 
 
-tbDt <- as.datatable(tb[order(tb$cellLine), ], extensions = c('Buttons','ColReorder','FixedColumns', 'FixedHeader', 'KeyTable','RowGroup', 'Select', 'SearchPanes'),
+# sample sheet columns (0-based, as DataTables counts them) get a search pane
+annotCols <- which(names(dat) %in% names(sampleAnnot)) - 1
+
+tbDt <- as.datatable(tb[order(tb$sample_name), ], extensions = c('Buttons','ColReorder','FixedColumns', 'FixedHeader', 'KeyTable','RowGroup', 'Select', 'SearchPanes'),
 rownames=FALSE, 
 selection='none',
 options= list(
 	dom = 'PBlfrtip',
 	buttons = c('csv','colvis'),
-	buttons = list(list(extend='colvis', column = c(2,3,4))),
 	searchPanes = list(threshold = 0),
-	columnDefs = list(list(searchPanes = list(show=TRUE), targets = c(0,4,6))),
+	columnDefs = list(list(searchPanes = list(show=TRUE), targets = annotCols)),
 	colReorder=TRUE, 
 	fixedColumns = list(leftColumns=1),
 	fixedHeader = TRUE, 

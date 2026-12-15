@@ -40,35 +40,49 @@ mv {TMPDIR}/$uuidTmpOut {output}
         """
 
 
-rule makeCapDesignSupertrackHeader:
+# One trackDb per genome. All tracks of a genome sit in one super-track
+# ("lyric"); each sample gets its own tracks, nothing is pooled.
+def genome_samples(genome):
+    return [s for s in SAMPLES if sampleAnnotDict[s]["genome"] == genome]
+
+
+def sorted_genome_file(wildcards):
+    return (
+        config["GENOMESDIR"]
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".sorted.genome"
+    )
+
+
+rule makeSupertrackHeader:
     output:
-        temp("output/trackHub/" + "{capDesign}_SupertrackHeader.txt"),
+        temp("output/trackHub/" + "{genome}_SupertrackHeader.txt"),
     shell:
         """
 uuidTmpOut=$(uuidgen)
-echo "track {wildcards.capDesign}
+echo "track lyric
 superTrack on show
-shortLabel {config[PROJECT_NAME]} {wildcards.capDesign} design
-longLabel {config[PROJECT_NAME]} {wildcards.capDesign} capture design
+shortLabel {config[PROJECT_NAME]}
+longLabel {config[PROJECT_LONG_NAME]}
 visibility full
 " > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
 
-rule makeTrackDbInputHeader:
+rule makeTrackDbTargetsHeader:
     output:
-        temp("output/trackHub/" + "{capDesign}_trackDbInputHeader.txt"),
+        temp("output/trackHub/" + "{genome}_trackDbTargetsHeader.txt"),
     shell:
         """
 uuidTmpOut=$(uuidgen)
-echo "track {wildcards.capDesign}_input
+echo "track lyric_targets
 compositeTrack on
 type bigBed 12
-shortLabel {config[PROJECT_NAME]} {wildcards.capDesign} Targets
-longLabel {config[PROJECT_NAME]} Targets (Captured regions in {wildcards.capDesign} design)
+shortLabel {config[PROJECT_NAME]} Targets
+longLabel {config[PROJECT_NAME]} Targets (captured regions)
 priority 9
-parent {wildcards.capDesign}
+parent lyric
 visibility dense
 color 110,30,0
 " > {TMPDIR}/$uuidTmpOut
@@ -76,17 +90,13 @@ mv {TMPDIR}/$uuidTmpOut {output}
         """
 
 
-rule makeTrackDbInputTracks:
+rule makeTrackDbTargetsTracks:
     input:
-        gff=lambda wildcards: CAPDESIGNTOTARGETSGFF[
-            CAPDESIGNTOCAPDESIGN[wildcards.capDesign]
-        ],
-        genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
-        + ".sorted.genome",
+        gff=lambda wildcards: sampleAnnotDict[wildcards.sample]["capture_targets"],
+        genome=sorted_genome_file,
     output:
-        bigBed="output/trackHub/" + "dataFiles/{capDesign}_primary_targets.bb",
-        trackDb=temp("output/trackHub/" + "{capDesign}_primary_targets.trackDb.txt"),
+        bigBed="output/trackHub/" + "dataFiles/{sample}_capture_targets.bb",
+        trackDb=temp("output/trackHub/" + "{sample}_capture_targets.trackDb.txt"),
     conda:
         "../envs/ucsc_env.yml"
     shell:
@@ -104,14 +114,14 @@ bedToBigBed -as={workflow.basedir}/misc/bed12.as -type=bed12 -extraIndex=name {T
 mv {TMPDIR}/$uuidTmpOutB {output.bigBed}
 
 cat << TRACK > {TMPDIR}/$uuidTmpOutT
-\ttrack {wildcards.capDesign}_targets
+\ttrack {wildcards.sample}_targets
 \tbigDataUrl {TRACK_HUB_DATA_URL}$(basename {output.bigBed})
-\tshortLabel {config[PROJECT_NAME]} {wildcards.capDesign} targets
-\tlongLabel {config[PROJECT_NAME]} Targeted regions in {wildcards.capDesign} capture design
+\tshortLabel {config[PROJECT_NAME]} {wildcards.sample} targets
+\tlongLabel {config[PROJECT_NAME]} Targeted regions (sample: {wildcards.sample})
 \ttype bigBed 12
 \titemRgb on
 \tsearchIndex name
-\tparent {wildcards.capDesign}_input
+\tparent lyric_targets
 \tvisibility dense
 TRACK
 
@@ -121,17 +131,17 @@ mv {TMPDIR}/$uuidTmpOutT {output.trackDb}
 
 rule makeTrackDbHiSeqOutputHeader:
     output:
-        temp("output/trackHub/" + "{capDesign}_trackDbHiSeqOutputHeader.txt"),
+        temp("output/trackHub/" + "{genome}_trackDbHiSeqOutputHeader.txt"),
     shell:
         """
 uuidTmpOut=$(uuidgen)
-echo "track {wildcards.capDesign}_hiSeq_output
+echo "track lyric_hiSeq_output
 compositeTrack on
 type bam
-shortLabel {config[PROJECT_NAME]} {wildcards.capDesign} Illumina HiSeq sequencing output
-longLabel {config[PROJECT_NAME]} {wildcards.capDesign} Illumina HiSeq sequencing output
+shortLabel {config[PROJECT_NAME]} Illumina HiSeq sequencing output
+longLabel {config[PROJECT_NAME]} Illumina HiSeq sequencing output
 priority 9
-parent {wildcards.capDesign}
+parent lyric
 visibility hide
 " > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
@@ -140,10 +150,10 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule makeHiSeqBamOutputTracks:
     input:
-        "output/mappings/shortReadMappings/hiSeq_{capDesign}.bam",
+        "output/mappings/shortReadMappings/hiSeq_{sample}.bam",
     output:
-        bam="output/trackHub/" + "dataFiles/hiSeq_{capDesign}.bam",
-        bai="output/trackHub/" + "dataFiles/hiSeq_{capDesign}.bam.bai",
+        bam="output/trackHub/" + "dataFiles/hiSeq_{sample}.bam",
+        bai="output/trackHub/" + "dataFiles/hiSeq_{sample}.bam.bai",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -163,18 +173,17 @@ mv {TMPDIR}/$uuidTmpOut.bai  {output.bai}
 
 rule makeHiSeqBamOutputTrackDb:
     input:
-        "output/trackHub/" + "dataFiles/hiSeq_{capDesign}.bam",
+        "output/trackHub/" + "dataFiles/hiSeq_{sample}.bam",
     output:
-        trackDb=temp("output/trackHub/" + "hiSeq_{capDesign}_BamOutput.trackDb.txt"),
+        trackDb=temp("output/trackHub/" + "hiSeq_{sample}_BamOutput.trackDb.txt"),
     params:
-        track="hiSeq_{capDesign}_BAM",
-        shortLabel=config["PROJECT_NAME"] + " Illumina HiSeq ({capDesign}) BAMs",
+        shortLabel=config["PROJECT_NAME"] + " Illumina HiSeq ({sample}) BAMs",
     shell:
         """
 uuidTmpOut=$(uuidgen)
 
 cat << TRACK > {TMPDIR}/$uuidTmpOut
-\ttrack {params.track}
+\ttrack hiSeq_{wildcards.sample}_BAM
 \tbigDataUrl {TRACK_HUB_DATA_URL}$(basename {input})
 \tshortLabel {params.shortLabel}
 \tlongLabel {params.shortLabel}
@@ -185,40 +194,40 @@ cat << TRACK > {TMPDIR}/$uuidTmpOut
 \tindelPolyA on
 \talwaysZero on
 \tmaxHeightPixels 100:35:11
-\tparent {wildcards.capDesign}_hiSeq_output
+\tparent lyric_hiSeq_output
 TRACK
 
 mv {TMPDIR}/$uuidTmpOut {output.trackDb}
         """
 
 
-rule makeTrackDbTechnameHeader:
+rule makeTrackDbOutputHeader:
     params:
-        subGroupString=lambda wildcards: trackHubSubGroupString(
-            wildcards.techname,
-            wildcards.capDesign,
-            SIZEFRACS,
-            SAMPLEREPS,
-            MINIMUM_TMERGE_READ_SUPPORT,
+        samples=lambda wildcards: " ".join(
+            s + "=" + s for s in genome_samples(wildcards.genome)
+        ),
+        minReadSupports=" ".join(
+            str(m) + "=" + str(m) for m in sorted(MINIMUM_TMERGE_READ_SUPPORT)
         ),
         viewsString="allTMs=All_TMs flTMs=Full-length_TMs BAMs=BAMs",
     output:
-        temp("output/trackHub/" + "{techname}_{capDesign}_trackDbOutputHeader.txt"),
+        temp("output/trackHub/" + "{genome}_trackDbOutputHeader.txt"),
     shell:
         """
 uuidTmpOut=$(uuidgen)
-echo "track {wildcards.techname}_{wildcards.capDesign}_output
+echo "track lyric_output
 compositeTrack on
 type bigBed 12
-shortLabel {config[PROJECT_NAME]} {wildcards.capDesign} {wildcards.techname} sequencing output
-longLabel {config[PROJECT_NAME]} {wildcards.techname} sequencing output in {wildcards.capDesign} design
+shortLabel {config[PROJECT_NAME]} sequencing output
+longLabel {config[PROJECT_NAME]} long-read sequencing output
 itemRgb on
 priority 10
-parent {wildcards.capDesign}
-{params.subGroupString}
-subGroup4 filter Filter {params.viewsString}
-dimensions dimX=sample dimY=filter dimA=sizeFraction dimB=minReadSupport
-filterComposite dimA dimB
+parent lyric
+subGroup1 sample Sample {params.samples}
+subGroup2 minReadSupport Min_read_support_per_TM {params.minReadSupports}
+subGroup3 filter Filter {params.viewsString}
+dimensions dimX=sample dimY=filter dimA=minReadSupport
+filterComposite dimA
 visibility squish
 " > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
@@ -227,12 +236,10 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule makeBamOutputTracks:
     input:
-        "output/mappings/longReadMapping/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/mappings/longReadMapping/{sample}.bam",
     output:
-        bam="output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
-        bai="output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam.bai",
+        bam="output/trackHub/" + "dataFiles/{sample}.bam",
+        bai="output/trackHub/" + "dataFiles/{sample}.bam.bai",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -251,22 +258,18 @@ mv {TMPDIR}/$uuidTmpOut.bai {output.bai}
 
 rule makeBamOutputTrackDb:
     input:
-        "output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.bam",
+        "output/trackHub/" + "dataFiles/{sample}.bam",
     output:
-        trackDb=temp(
-            "output/trackHub/"
-            + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}_BamOutput.trackDb.txt"
-        ),
+        trackDb=temp("output/trackHub/" + "{sample}_BamOutput.trackDb.txt"),
     shell:
         """
 uuidTmpOut=$(uuidgen)
 
 cat << TRACK > {TMPDIR}/$uuidTmpOut
-\ttrack {wildcards.techname}_{wildcards.capDesign}_{wildcards.sizeFrac}_{wildcards.sampleRep}_BAM
+\ttrack {wildcards.sample}_BAM
 \tbigDataUrl {TRACK_HUB_DATA_URL}$(basename {input})
-\tshortLabel {config[PROJECT_NAME]} {wildcards.techname} {wildcards.capDesign} {wildcards.sizeFrac} {wildcards.sampleRep} BAMs
-\tlongLabel {config[PROJECT_NAME]} BAM (read alignments) (Protocol: {wildcards.techname}, Capture design: {wildcards.capDesign}, Size fraction: {wildcards.sizeFrac}, Sample: {wildcards.sampleRep})
+\tshortLabel {config[PROJECT_NAME]} {wildcards.sample} BAMs
+\tlongLabel {config[PROJECT_NAME]} BAM (read alignments) (sample: {wildcards.sample})
 \ttype bam
 \tbamColorMode gray
 \tbamGrayMode aliQual
@@ -274,8 +277,8 @@ cat << TRACK > {TMPDIR}/$uuidTmpOut
 \tindelPolyA on
 \talwaysZero on
 \tmaxHeightPixels 100:35:11
-\tparent {wildcards.techname}_{wildcards.capDesign}_output
-\tsubGroups filter=BAMs sample={wildcards.sampleRep} protocol={wildcards.techname} sizeFraction={wildcards.sizeFrac}
+\tparent lyric_output
+\tsubGroups filter=BAMs sample={wildcards.sample}
 TRACK
 
 mv {TMPDIR}/$uuidTmpOut {output.trackDb}
@@ -284,26 +287,24 @@ mv {TMPDIR}/$uuidTmpOut {output.trackDb}
 
 # set tmerge BED file
 if config.get("genomeToAnnotGtf"):
-    tmerge_bed = "output/mappings/mergedReads/colored/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.bed"
+    tmerge_bed = "output/mappings/mergedReads/colored/{sample}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.bed"
 else:
-    tmerge_bed = "output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.bed"
+    tmerge_bed = "output/mappings/mergedReads/{sample}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.bed"
 
 
 rule makeTmergeOutputTracks:
     input:
         bed=tmerge_bed,
-        gff="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
-        genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
-        + ".sorted.genome",
+        gff="output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
+        genome=sorted_genome_file,
     output:
         bigBed="output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.bb",
+        + "dataFiles/{sample}.tmerge.min{minReadSupport}reads.bb",
         gff="output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.gff.gz",
+        + "dataFiles/{sample}.tmerge.min{minReadSupport}reads.gff.gz",
         trackDb=temp(
             "output/trackHub/"
-            + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}_TmergeOutput.min{minReadSupport}reads.trackDb.txt"
+            + "{sample}_TmergeOutput.min{minReadSupport}reads.trackDb.txt"
         ),
     conda:
         "../envs/ucsc_env.yml"
@@ -319,15 +320,15 @@ mv {TMPDIR}/$uuidTmpOutB {output.bigBed}
 cp -f {input.gff} {output.gff}
 
 cat << TRACK > {TMPDIR}/$uuidTmpOutT
-\ttrack {wildcards.techname}_{wildcards.capDesign}_{wildcards.sizeFrac}_{wildcards.sampleRep}_{wildcards.minReadSupport}_TMs
+\ttrack {wildcards.sample}_{wildcards.minReadSupport}_TMs
 \tbigDataUrl {TRACK_HUB_DATA_URL}$(basename {output.bigBed})
-\tshortLabel {config[PROJECT_NAME]} {wildcards.techname} {wildcards.capDesign} {wildcards.sizeFrac} {wildcards.sampleRep} min{wildcards.minReadSupport}reads TMs
-\tlongLabel {config[PROJECT_NAME]} Transcript models (Protocol: {wildcards.techname}, Capture design: {wildcards.capDesign}, Size fraction: {wildcards.sizeFrac}, Sample: {wildcards.sampleRep}, Min. read support per TM: {wildcards.minReadSupport})
+\tshortLabel {config[PROJECT_NAME]} {wildcards.sample} min{wildcards.minReadSupport}reads TMs
+\tlongLabel {config[PROJECT_NAME]} Transcript models (sample: {wildcards.sample}, min. read support per TM: {wildcards.minReadSupport})
 \ttype bigBed 12
 \titemRgb on
 \tsearchIndex name
-\tparent {wildcards.techname}_{wildcards.capDesign}_output
-\tsubGroups filter=allTMs sample={wildcards.sampleRep} protocol={wildcards.techname} sizeFraction={wildcards.sizeFrac} minReadSupport={wildcards.minReadSupport}
+\tparent lyric_output
+\tsubGroups filter=allTMs sample={wildcards.sample} minReadSupport={wildcards.minReadSupport}
 TRACK
 
 mv {TMPDIR}/$uuidTmpOutT {output.trackDb}
@@ -336,19 +337,17 @@ mv {TMPDIR}/$uuidTmpOutT {output.trackDb}
 
 rule makeFLTmergeOutputTracks:
     input:
-        bed="output/mappings/mergedReads/colored/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-cagePolyASupported.bed",
-        gff="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-cagePolyASupported.gff.gz",
-        genome=lambda wildcards: config["GENOMESDIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
-        + ".sorted.genome",
+        bed="output/mappings/mergedReads/colored/{sample}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-cagePolyASupported.bed",
+        gff="output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-cagePolyASupported.gff.gz",
+        genome=sorted_genome_file,
     output:
         bigBed="output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}_FL.tmerge.min{minReadSupport}reads.bb",
+        + "dataFiles/{sample}_FL.tmerge.min{minReadSupport}reads.bb",
         gff="output/trackHub/"
-        + "dataFiles/{techname}_{capDesign}_{sizeFrac}_{sampleRep}_FL.tmerge.min{minReadSupport}reads.gff.gz",
+        + "dataFiles/{sample}_FL.tmerge.min{minReadSupport}reads.gff.gz",
         trackDb=temp(
             "output/trackHub/"
-            + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}_FLTmergeOutput.min{minReadSupport}reads.trackDb.txt"
+            + "{sample}_FLTmergeOutput.min{minReadSupport}reads.trackDb.txt"
         ),
     conda:
         "../envs/ucsc_env.yml"
@@ -364,96 +363,52 @@ mv {TMPDIR}/$uuidTmpOutB {output.bigBed}
 cp -f {input.gff} {output.gff}
 
 cat << TRACK > {TMPDIR}/$uuidTmpOutT
-\ttrack {wildcards.techname}_{wildcards.capDesign}_{wildcards.sizeFrac}_{wildcards.sampleRep}_{wildcards.minReadSupport}_FL_TMs
+\ttrack {wildcards.sample}_{wildcards.minReadSupport}_FL_TMs
 \tbigDataUrl {TRACK_HUB_DATA_URL}$(basename {output.bigBed})
-\tshortLabel {config[PROJECT_NAME]} {wildcards.techname} {wildcards.capDesign} {wildcards.sizeFrac} {wildcards.sampleRep} min{wildcards.minReadSupport}reads FL TMs
-\tlongLabel {config[PROJECT_NAME]} Full-length transcript models (Protocol: {wildcards.techname}, Capture design: {wildcards.capDesign}, Size fraction: {wildcards.sizeFrac}, Sample: {wildcards.sampleRep}, Min. read support per TM: {wildcards.minReadSupport})
+\tshortLabel {config[PROJECT_NAME]} {wildcards.sample} min{wildcards.minReadSupport}reads FL TMs
+\tlongLabel {config[PROJECT_NAME]} Full-length transcript models (sample: {wildcards.sample}, min. read support per TM: {wildcards.minReadSupport})
 \ttype bigBed 12
 \titemRgb on
 \tsearchIndex name
-\tparent {wildcards.techname}_{wildcards.capDesign}_output
-\tsubGroups filter=flTMs sample={wildcards.sampleRep} protocol={wildcards.techname} sizeFraction={wildcards.sizeFrac} minReadSupport={wildcards.minReadSupport}
+\tparent lyric_output
+\tsubGroups filter=flTMs sample={wildcards.sample} minReadSupport={wildcards.minReadSupport}
 TRACK
 
 mv {TMPDIR}/$uuidTmpOutT {output.trackDb}
         """
 
 
-super_header = lambda wildcards: expand(
-    "output/trackHub/" + "{capDesign}_SupertrackHeader.txt",
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-)
-db_input_header = lambda wildcards: expand(
-    "output/trackHub/" + "{capDesign}_trackDbInputHeader.txt",
-    nonPreCapOnly,
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-)
-primary_targets = lambda wildcards: expand(
-    "output/trackHub/" + "{capDesign}_primary_targets.trackDb.txt",
-    nonPreCapOnly,
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-)
-db_output_header = lambda wildcards: expand(
-    "output/trackHub/" + "{techname}_{capDesign}_trackDbOutputHeader.txt",
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-)
-tmerge_output = lambda wildcards: expand(
-    "output/trackHub/"
-    + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}_TmergeOutput.min{minReadSupport}reads.trackDb.txt",
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
-    minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
-)
-lr_bam_output = lambda wildcards: expand(
-    "output/trackHub/"
-    + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}_BamOutput.trackDb.txt",
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
-)
-fl_tmerge_output = lambda wildcards: expand(
-    "output/trackHub/"
-    + "{techname}_{capDesign}_{sizeFrac}_{sampleRep}_FLTmergeOutput.min{minReadSupport}reads.trackDb.txt",
-    filtered_product,
-    techname=TECHNAMES,
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-    sizeFrac=SIZEFRACS,
-    sampleRep=SAMPLEREPS,
-    minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
-)
-sr_output_header = lambda wildcards: expand(
-    "output/trackHub/" + "{capDesign}_trackDbHiSeqOutputHeader.txt",
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-)
-sr_bam_output = lambda wildcards: expand(
-    "output/trackHub/" + "hiSeq_{capDesign}_BamOutput.trackDb.txt",
-    capDesign=GENOMETOCAPDESIGNS[wildcards.genome],
-)
-
-inputs = []
-inputs.append(super_header)
-inputs.append(db_input_header)
-inputs.append(primary_targets)
-inputs.append(db_output_header)
-inputs.append(tmerge_output)
-inputs.append(lr_bam_output)
-if config.get("genomeToCAGEpeaks"):
-    inputs.append(fl_tmerge_output)
-if config.get("USE_MATCHED_ILLUMINA"):
-    inputs.append(sr_output_header)
-    inputs.append(sr_bam_output)
+def track_db_parts(wildcards):
+    th = "output/trackHub/"
+    g = wildcards.genome
+    samples = genome_samples(g)
+    hiseq_samples = [s for s in samples if sampleAnnotDict[s]["use_matched_HiSeq"]]
+    parts = [th + g + "_SupertrackHeader.txt"]
+    if config["CAPTURE"]:
+        parts.append(th + g + "_trackDbTargetsHeader.txt")
+        parts += expand(th + "{sample}_capture_targets.trackDb.txt", sample=samples)
+    parts.append(th + g + "_trackDbOutputHeader.txt")
+    parts += expand(
+        th + "{sample}_TmergeOutput.min{minReadSupport}reads.trackDb.txt",
+        sample=samples,
+        minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
+    )
+    parts += expand(th + "{sample}_BamOutput.trackDb.txt", sample=samples)
+    if config.get("genomeToCAGEpeaks"):
+        parts += expand(
+            th + "{sample}_FLTmergeOutput.min{minReadSupport}reads.trackDb.txt",
+            sample=samples,
+            minReadSupport=MINIMUM_TMERGE_READ_SUPPORT,
+        )
+    if hiseq_samples:
+        parts.append(th + g + "_trackDbHiSeqOutputHeader.txt")
+        parts += expand(th + "hiSeq_{sample}_BamOutput.trackDb.txt", sample=hiseq_samples)
+    return parts
 
 
 rule catTrackDb:
     input:
-        inputs,
+        track_db_parts,
     output:
         "output/trackHub/" + "{genome}/trackDb.txt",
     shell:

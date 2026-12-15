@@ -1,13 +1,13 @@
 rule compareTargetsToTms:
     input:
-        tms="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
-        targetedSegments=lambda wildcards: CAPDESIGNTOTARGETSGFF[
-            CAPDESIGNTOCAPDESIGN[wildcards.capDesign]
+        tms="output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
+        targetedSegments=lambda wildcards: sampleAnnotDict[wildcards.sample][
+            "capture_targets"
         ],
     conda:
         "../envs/xtools_env.yml"
     output:
-        "output/mappings/mergedReads/vsTargets/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.gfftsv.gz",
+        "output/mappings/mergedReads/vsTargets/{sample}.HiSS.tmerge.min{minReadSupport}reads.gfftsv.gz",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -20,10 +20,10 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getTargetCoverageStats:
     input:
-        "output/mappings/mergedReads/vsTargets/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.gfftsv.gz",
+        "output/mappings/mergedReads/vsTargets/{sample}.HiSS.tmerge.min{minReadSupport}reads.gfftsv.gz",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.targetCoverage.stats.tsv",
+        + "tmp/{sample}.min{minReadSupport}reads.targetCoverage.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
@@ -31,7 +31,7 @@ for type in `zcat {input} | extractGffAttributeValue.pl gene_type | sort -T {TMP
 all=$(zcat {input} | fgrep "gene_type \"$type\";" | extractGffAttributeValue.pl transcript_id | sort -T {TMPDIR} |uniq|wc -l)
 detected=$(zcat {input} | fgrep "gene_type \"$type\";" | awk '$NF>0' | extractGffAttributeValue.pl transcript_id | sort -T {TMPDIR} |uniq|wc -l)
 let undetected=$all-$detected || true
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$type\t$all\t$detected" | awk '{{print $0"\t"$7/$6}}'
+echo -e "{wildcards.sample}\t$type\t$all\t$detected" | awk '{{print $0"\t"$4/$3}}'
 done > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -41,12 +41,8 @@ rule aggTargetCoverageStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.targetCoverage.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.min{minReadSupport}reads.targetCoverage.stats.tsv",
+            sample=SAMPLES,
             minReadSupport=wildcards.minReadSupport,
         ),
     output:
@@ -54,7 +50,7 @@ rule aggTargetCoverageStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\ttargetType\ttotalTargets\tdetectedTargets\tpercentDetectedTargets" > {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\ttargetType\ttotalTargets\tdetectedTargets\tpercentDetectedTargets" > {TMPDIR}/$uuidTmpOut
 cat {input} | grep -v erccSpikein | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -66,17 +62,12 @@ rule plotTargetCoverageStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "targetCoverage.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.min{minReadSupport}reads.targetCoverage.stats"
+            + "targetCoverage.stats/{plotUnit}.min{minReadSupport}reads.targetCoverage.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -128,11 +119,11 @@ R_SCRIPT
 
 rule gffcompareToAnnotation:
     input:
-        annot=lambda wildcards: GENOMETOANNOTGTF[CAPDESIGNTOGENOME[wildcards.capDesign]],
-        tm="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gff.gz",
+        annot=lambda wildcards: GENOMETOANNOTGTF[sampleAnnotDict[wildcards.sample]["genome"]],
+        tm="output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gff.gz",
     output:
-        standard="output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
-        adjustedSn="output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.adj.simple.tsv",
+        standard="output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
+        adjustedSn="output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.adj.simple.tsv",
     conda:
         "../envs/gffcompare_env.yml"
     shell:
@@ -171,10 +162,12 @@ if SIRVpresent:
 
     rule gffcompareToSirvAnnotation:
         input:
-            annot="output/annotations/{capDesign}.SIRVs.gff",
-            tm="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
+            annot=lambda wildcards: "output/annotations/"
+            + sampleAnnotDict[wildcards.sample]["genome"]
+            + ".SIRVs.gff",
+            tm="output/mappings/mergedReads/{sample}.{filt}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-all.gff.gz",
         output:
-            "output/mappings/mergedReads/gffcompare/SIRVs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.simple.tsv",
+            "output/mappings/mergedReads/gffcompare/SIRVs/{sample}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.simple.tsv",
         conda:
             "../envs/gffcompare_env.yml"
         shell:
@@ -200,10 +193,10 @@ if SIRVpresent:
 
     rule getGffCompareSirvStats:
         input:
-            "output/mappings/mergedReads/gffcompare/SIRVs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.simple.tsv",
+            "output/mappings/mergedReads/gffcompare/SIRVs/{sample}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.simple.tsv",
         output:
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats.tsv",
+            + "tmp/{sample}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats.tsv",
         shell:
             r"""
 uuidTmpOut=$(uuidgen)
@@ -223,7 +216,7 @@ Sp=`cat {TMPDIR}/$uuid |sed 's/ //g'| sed 's/:/\t/'|sed 's/|$//'|sed 's/|/\t/g' 
 Sp=${{Sp:-$SpDEFAULT}} #see https://vaneyckt.io/posts/safer_bash_scripts_with_set_euxo_pipefail/ default variable assignments
 
 
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$level\t$Sn\t$Sp";
+echo -e "{wildcards.sample}\t$level\t$Sn\t$Sp";
 done |sed 's/level//g' > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -235,12 +228,8 @@ if SIRVpresent:
         input:
             lambda wildcards: expand(
                 "output/statsFiles/"
-                + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats.tsv",
-                filtered_product,
-                techname=TECHNAMES,
-                capDesign=CAPDESIGNS,
-                sizeFrac=SIZEFRACS,
-                sampleRep=SAMPLEREPS,
+                + "tmp/{sample}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats.tsv",
+                sample=SAMPLES,
                 minReadSupport=wildcards.minReadSupport,
                 filt=wildcards.filt,
             ),
@@ -250,8 +239,8 @@ if SIRVpresent:
         shell:
             r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tlevel\tmetric\tvalue" > {TMPDIR}/$uuidTmpOut
-cat {input} | awk '{{print $1,$2,$3,$4,$5,"Sn",$6"\n"$1,$2,$3,$4,$5,"Pr",$7}}' OFS="\t" | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tlevel\tmetric\tvalue" > {TMPDIR}/$uuidTmpOut
+cat {input} | awk '{{print $1,$2,"Sn",$3"\n"$1,$2,"Pr",$4}}' OFS="\t" | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 
         """
@@ -266,17 +255,12 @@ if SIRVpresent:
         output:
             returnPlotFilenames(
                 "output/plots/"
-                + "tmerge.vs.SIRVs.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats"
+                + "tmerge.vs.SIRVs.stats/{sample}.{filt}.tmerge.min{minReadSupport}reads.vs.SIRVs.stats"
             ),
         conda:
             "../envs/R_env.yml"
         params:
-            filterDat=lambda wildcards: multi_figures(
-                wildcards.capDesign,
-                wildcards.sizeFrac,
-                wildcards.sampleRep,
-                wildcards.techname,
-            ),
+            filterDat=lambda wildcards: multi_figures(wildcards.sample),
         shell:
             r"""
 cat << 'R_SCRIPT' | R --slave
@@ -329,17 +313,17 @@ if SIRVpresent:
 
     rule getSirvDetectionStats:
         input:
-            gffC="output/mappings/mergedReads/gffcompare/SIRVs/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.vs.SIRVs.simple.tsv",
+            gffC="output/mappings/mergedReads/gffcompare/SIRVs/{sample}.HiSS.tmerge.min{minReadSupport}reads.vs.SIRVs.simple.tsv",
             sirvInfo=config["SIRVinfo"],
         output:
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats.tsv",
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats.tsv",
         shell:
             r"""
 uuid=$(uuidgen)
 uuidTmpOut=$(uuidgen)
 sirvDetectionStats.pl {input.sirvInfo} $(dirname {input.gffC})/$(basename {input.gffC} .simple.tsv).refmap > {TMPDIR}/$uuid
-cat {TMPDIR}/$uuid | while read id l c ca; do echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$id\t$l\t$c\t$ca"; done > {TMPDIR}/$uuidTmpOut
+cat {TMPDIR}/$uuid | while read id l c ca; do echo -e "{wildcards.sample}\t$id\t$l\t$c\t$ca"; done > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
             """
 
@@ -350,12 +334,8 @@ if SIRVpresent:
         input:
             lambda wildcards: expand(
                 "output/statsFiles/"
-                + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats.tsv",
-                filtered_product,
-                techname=TECHNAMES,
-                capDesign=CAPDESIGNS,
-                sizeFrac=SIZEFRACS,
-                sampleRep=SAMPLEREPS,
+                + "tmp/{sample}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats.tsv",
+                sample=SAMPLES,
                 minReadSupport=wildcards.minReadSupport,
             ),
         output:
@@ -364,7 +344,7 @@ if SIRVpresent:
         shell:
             r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tSIRVid\tlength\tconcentration\tdetectionStatus" > {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tSIRVid\tlength\tconcentration\tdetectionStatus" > {TMPDIR}/$uuidTmpOut
 cat {input} | sort -T {TMPDIR}    >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -379,17 +359,12 @@ if SIRVpresent:
         output:
             returnPlotFilenames(
                 "output/plots/"
-                + "tmerge.vs.SIRVs.detection.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats"
+                + "tmerge.vs.SIRVs.detection.stats/{sample}.tmerge.min{minReadSupport}reads.vs.SIRVs.detection.stats"
             ),
         conda:
             "../envs/R_env.yml"
         params:
-            filterDat=lambda wildcards: multi_figures(
-                wildcards.capDesign,
-                wildcards.sizeFrac,
-                wildcards.sampleRep,
-                wildcards.techname,
-            ),
+            filterDat=lambda wildcards: multi_figures(wildcards.sample),
         shell:
             r"""
 cat << 'R_SCRIPT' | R --slave
@@ -436,10 +411,10 @@ R_SCRIPT
 
 rule colorBedAccordingToGffCompare:
     input:
-        classes="output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.vs.gencode.simple.tsv",
-        tm="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.bed",
+        classes="output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.vs.gencode.simple.tsv",
+        tm="output/mappings/mergedReads/{sample}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.bed",
     output:
-        "output/mappings/mergedReads/colored/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.bed",
+        "output/mappings/mergedReads/colored/{sample}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.bed",
     shell:
         """
 uuidTmpOut=$(uuidgen)
@@ -450,24 +425,24 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getGffCompareStats:
     input:
-        "output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
+        "output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-cat {input} |cut -f2 | sort -T {TMPDIR} |uniq -c | awk -v s={wildcards.techname} -v c={wildcards.capDesign} -v si={wildcards.sizeFrac} -v b={wildcards.sampleRep} '{{print s"\t"c"\t"si"\t"b"\t"$2"\t"$1}}' > {TMPDIR}/$uuidTmpOut
+cat {input} |cut -f2 | sort -T {TMPDIR} |uniq -c | awk -v s={wildcards.sample} '{{print s"\t"$2"\t"$1}}' > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
 
 rule getGffCompareGencodeSnPrStats:
     input:
-        "output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.adj.simple.tsv",
+        "output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.adj.simple.tsv",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
@@ -484,7 +459,7 @@ Sn=${{Sn:-$SnDEFAULT}} #see https://vaneyckt.io/posts/safer_bash_scripts_with_se
 Sp=`cat {TMPDIR}/$uuid |sed 's/ //g'| sed 's/:/\t/'|sed 's/|$//'|sed 's/|/\t/g' | awk -v l=$level '$1==l' |cut -f3`
 Sp=${{Sp:-$SpDEFAULT}} #see https://vaneyckt.io/posts/safer_bash_scripts_with_set_euxo_pipefail/ default variable assignments
 
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$level\t$Sn\t$Sp";
+echo -e "{wildcards.sample}\t$level\t$Sn\t$Sp";
 done |sed 's/level//g' > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -494,12 +469,8 @@ rule aggGffCompareGencodeSnPrStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
             splicedStatus=wildcards.splicedStatus,
@@ -510,8 +481,8 @@ rule aggGffCompareGencodeSnPrStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tlevel\tmetric\tvalue" > {TMPDIR}/$uuidTmpOut
-cat {input} | awk '{{print $1,$2,$3,$4,$5,"Sn",$6"\n"$1,$2,$3,$4,$5,"Pr",$7}}' OFS="\t" | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tlevel\tmetric\tvalue" > {TMPDIR}/$uuidTmpOut
+cat {input} | awk '{{print $1,$2,"Sn",$3"\n"$1,$2,"Pr",$4}}' OFS="\t" | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 
         """
@@ -524,17 +495,12 @@ rule plotGffCompareGencodeSnPrStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "tmerge.vs.gencode.SnPr.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats"
+            + "tmerge.vs.gencode.SnPr.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.SnPr.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -588,12 +554,8 @@ rule aggGffCompareStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
             splicedStatus=wildcards.splicedStatus,
@@ -604,7 +566,7 @@ rule aggGffCompareStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tcategory\tcount" > {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tcategory\tcount" > {TMPDIR}/$uuidTmpOut
 cat {input} >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -617,17 +579,12 @@ rule plotGffCompareStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "tmerge.vs.gencode.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats"
+            + "tmerge.vs.gencode.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -681,16 +638,16 @@ R_SCRIPT
 
 rule getTmVsGencodeLengthStats:
     input:
-        "output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
+        "output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.length.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.length.tsv",
     shell:
         r"""
 uuid=$(uuidgen)
 file="$(dirname {input})/$(basename {input} .simple.tsv).tmap"
 tail -n+2 $file | awk '$3=="c" || $3=="="' | cut -f10,12 > {TMPDIR}/$uuid
-cat {TMPDIR}/$uuid | awk -v s={wildcards.techname} -v c={wildcards.capDesign} -v si={wildcards.sizeFrac} -v b={wildcards.sampleRep} -v sp={wildcards.splicedStatus} '{{print s"\t"c"\t"si"\t"b"\t"sp"\t"$0}}'  > {TMPDIR}/$uuid.TmpOut
+cat {TMPDIR}/$uuid | awk -v s={wildcards.sample} -v sp={wildcards.splicedStatus} '{{print s"\t"sp"\t"$0}}'  > {TMPDIR}/$uuid.TmpOut
 mv {TMPDIR}/$uuid.TmpOut {output}
         """
 
@@ -699,12 +656,8 @@ rule aggTmVsGencodeLengthStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.length.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.length.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
             splicedStatus=TMSPLICEDSTATUScategories,
@@ -715,7 +668,7 @@ rule aggTmVsGencodeLengthStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tsplicingStatus\tlen\tref_match_len" > {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tsplicingStatus\tlen\tref_match_len" > {TMPDIR}/$uuidTmpOut
 cat {input} >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
@@ -728,21 +681,16 @@ rule plotTmVsGencodeLengthStats:
     output:
         bySS=returnPlotFilenames(
             "output/plots/"
-            + "tmerge.vs.gencode.length.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-bySplicingStatus.endSupport-{endSupport}.vs.gencode.length.stats"
+            + "tmerge.vs.gencode.length.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-bySplicingStatus.endSupport-{endSupport}.vs.gencode.length.stats"
         ),
         all=returnPlotFilenames(
             "output/plots/"
-            + "tmerge.vs.gencode.length.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.vs.gencode.length.stats"
+            + "tmerge.vs.gencode.length.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.vs.gencode.length.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -876,10 +824,12 @@ R_SCRIPT
 
 rule mergeTmsWithGencode:
     input:
-        annot="output/annotations/simplified/{capDesign}.gencode.simplified_biotypes.gtf",
-        tm="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.gff.gz",
+        annot=lambda wildcards: "output/annotations/simplified/"
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".gencode.simplified_biotypes.gtf",
+        tm="output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-all.endSupport-{endSupport}.gff.gz",
     output:
-        "output/mappings/mergedReads/gencodeMerge/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.gff.gz",
+        "output/mappings/mergedReads/gencodeMerge/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.gff.gz",
     threads: 1
     shell:
         """
@@ -891,12 +841,12 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule makeClsGencodeLoci:
     input:
-        "output/mappings/mergedReads/gencodeMerge/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.gff.gz",
+        "output/mappings/mergedReads/gencodeMerge/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.gff.gz",
     params:
         locusPrefix=config["PROJECT_NAME"],
     output:
         temp(
-            "output/mappings/mergedReads/gencodeLociMerge/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.gff.gz"
+            "output/mappings/mergedReads/gencodeLociMerge/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.gff.gz"
         ),
     conda:
         "../envs/xtools_env.yml"
@@ -915,10 +865,12 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule mergeWithRef:
     input:
-        clsGencode="output/mappings/mergedReads/gencodeLociMerge/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.gff.gz",
-        gencode="output/annotations/simplified/{capDesign}.gencode.simplified_biotypes.gtf",
+        clsGencode="output/mappings/mergedReads/gencodeLociMerge/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.gff.gz",
+        gencode=lambda wildcards: "output/annotations/simplified/"
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".gencode.simplified_biotypes.gtf",
     output:
-        "output/mappings/mergedReads/mergeToRef/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
+        "output/mappings/mergedReads/mergeToRef/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
     shell:
         """
 uuid=$(uuidgen)
@@ -931,11 +883,13 @@ mv {TMPDIR}/$uuidTmpOut {output}
 
 rule getNovelIntergenicLoci:
     input:
-        gencode="output/annotations/simplified/{capDesign}.gencode.simplified_biotypes.gtf",
-        tmergeGencode="output/mappings/mergedReads/mergeToRef/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
+        gencode=lambda wildcards: "output/annotations/simplified/"
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".gencode.simplified_biotypes.gtf",
+        tmergeGencode="output/mappings/mergedReads/mergeToRef/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
     output:
-        gtf="output/mappings/mergedReads/mergeToRef/novelLoci/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelIntergenicLoci.gff.gz",
-        locusBed="output/mappings/mergedReads/mergeToRef/novelLoci/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.geneCoords.bed",
+        gtf="output/mappings/mergedReads/mergeToRef/novelLoci/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelIntergenicLoci.gff.gz",
+        locusBed="output/mappings/mergedReads/mergeToRef/novelLoci/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.geneCoords.bed",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -951,7 +905,6 @@ zcat {input.tmergeGencode} | tgrep -F 'gene_ref_status "novel";' > {TMPDIR}/$uui
 cat {TMPDIR}/$uuid4 | extract_locus_coords.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n     > {TMPDIR}/$uuid2
 
 
-
 bedtools intersect -v -a {TMPDIR}/$uuid2 -b {TMPDIR}/$uuid1 > {TMPDIR}/$uuid5
 cat {TMPDIR}/$uuid5 |awk '$1 !~ /ERCC/' |cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid3
 zcat {input.tmergeGencode}| tgrep -F -w -f {TMPDIR}/$uuid3 - |gzip > {TMPDIR}/$uuidTmpOut
@@ -963,15 +916,15 @@ mv {TMPDIR}/$uuid2.bed {output.locusBed}
 
 rule getNovelIntergenicLociQcStats:
     input:
-        tmergeGencode="output/mappings/mergedReads/mergeToRef/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
+        tmergeGencode="output/mappings/mergedReads/mergeToRef/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
         repeats=lambda wildcards: config["REPEATMASKER_DIR"]
-        + CAPDESIGNTOGENOME[wildcards.capDesign]
+        + sampleAnnotDict[wildcards.sample]["genome"]
         + ".repeatMasker.bed",
     conda:
         "../envs/Redtools_env.yml"
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.qc.stats.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.qc.stats.tsv",
     shell:
         r"""
 uuid=$(uuidgen)
@@ -1004,7 +957,6 @@ tgrep -F -w -v -f {TMPDIR}/$uuid.spliced.transcripts.list {TMPDIR}/$uuid.stats.a
 cat {TMPDIR}/$uuid.stats.alltranscripts.tsv.tmp | cut -f2 >{TMPDIR}/$uuid.stats.alltranscripts.tsv
 
 
-
 #use of readarray: see https://www.baeldung.com/linux/reading-output-into-array
 
 readarray -t lengthStatsAll < <(minMedMaxStats.r {TMPDIR}/$uuid.stats.alltranscripts.tsv)
@@ -1020,7 +972,7 @@ tgrep -F -w -f {TMPDIR}/$uuid.repeats.transcripts.list {TMPDIR}/$uuid | extractG
 repeats=$(cat {TMPDIR}/$uuid.repeats.genes.list| wc -l)
 
 ############ write output
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$total\t$mono\t$repeats\t${{lengthStatsAll[*]}}\t${{lengthStatsMono[*]}}\t${{lenthStatsSpliced[*]}}" | ssv2tsv| awk '{{if ($5!=0) print $0"\t"$6/$5"\t"$7/$5; else print $0"\tNA\tNA"}}' > {TMPDIR}/$uuid.1
+echo -e "{wildcards.sample}\t$total\t$mono\t$repeats\t${{lengthStatsAll[*]}}\t${{lengthStatsMono[*]}}\t${{lenthStatsSpliced[*]}}" | ssv2tsv| awk '{{if ($2!=0) print $0"\t"$3/$2"\t"$4/$2; else print $0"\tNA\tNA"}}' > {TMPDIR}/$uuid.1
 mv {TMPDIR}/$uuid.1 {output}
         """
 
@@ -1029,12 +981,8 @@ rule aggNovelIntergenicLociQcStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.qc.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.qc.stats.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
         ),
@@ -1044,7 +992,7 @@ rule aggNovelIntergenicLociQcStats:
     shell:
         r"""
 uuid=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\ttotal\tcountMono\tcountRepeats\tminLengthAllTms\tmedianLengthAllTms\tmaxLengthAllTms\tminLengthMonoTms\tmedianLengthMonoTms\tmaxLengthMonoTms\tminLengthSplicedTms\tmedianLengthSplicedTms\tmaxLengthSplicedTms\tpercentMono\tpercentRepeats" > {TMPDIR}/$uuid
+echo -e "sample_name\ttotal\tcountMono\tcountRepeats\tminLengthAllTms\tmedianLengthAllTms\tmaxLengthAllTms\tminLengthMonoTms\tmedianLengthMonoTms\tmaxLengthMonoTms\tminLengthSplicedTms\tmedianLengthSplicedTms\tmaxLengthSplicedTms\tpercentMono\tpercentRepeats" > {TMPDIR}/$uuid
 cat {input}  | sort -T {TMPDIR}     >> {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output}
         """
@@ -1052,17 +1000,17 @@ mv {TMPDIR}/$uuid {output}
 
 rule getNovelIntergenicLociStats:
     input:
-        tmergeGencode="output/mappings/mergedReads/mergeToRef/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
-        intergenic="output/mappings/mergedReads/mergeToRef/novelLoci/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelIntergenicLoci.gff.gz",
+        tmergeGencode="output/mappings/mergedReads/mergeToRef/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.+gencode.loci.refmerged.gff.gz",
+        intergenic="output/mappings/mergedReads/mergeToRef/novelLoci/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelIntergenicLoci.gff.gz",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats.tsv",
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
 totalNovel=$(zcat {input.tmergeGencode} | tgrep -F 'gene_ref_status "novel";' |extractGffAttributeValue.pl gene_id | sort -T {TMPDIR} | uniq | wc -l)
 interg=$(zcat {input.intergenic} | extractGffAttributeValue.pl gene_id | sort -T {TMPDIR} | uniq | wc -l)
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$totalNovel\t$interg"  > {TMPDIR}/$uuidTmpOut
+echo -e "{wildcards.sample}\t$totalNovel\t$interg"  > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -1071,12 +1019,8 @@ rule aggNovelIntergenicLociStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
         ),
@@ -1086,8 +1030,8 @@ rule aggNovelIntergenicLociStats:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
-cat {input} | awk '{{if ($5!=0) print $1,$2,$3,$4,"intergenic",$6,$6/$5"\n"$1,$2,$3,$4,"intronic",$5-$6,($5-$6)/$5; else print $1,$2,$3,$4,"intergenic",$6,"0\n"$1,$2,$3,$4,"intronic",$5-$6,"0"}}' OFS="\t" | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
+echo -e "sample_name\tcategory\tcount\tpercent" > {TMPDIR}/$uuidTmpOut
+cat {input} | awk '{{if ($2!=0) print $1,"intergenic",$3,$3/$2"\n"$1,"intronic",$2-$3,($2-$3)/$2; else print $1,"intergenic",$3,"0\n"$1,"intronic",$2-$3,"0"}}' OFS="\t" | sort -T {TMPDIR}  >> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -1099,17 +1043,12 @@ rule plotNovelIntergenicLociStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "tmerge.novelLoci.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats"
+            + "tmerge.novelLoci.stats/{plotUnit}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.novelLoci.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -1159,48 +1098,12 @@ R_SCRIPT
         """
 
 
-rule tmergeAll:
-    input:
-        tm=lambda wildcards: expand(
-            "output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gff.gz",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=wildcards.capDesign,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
-            endSupport=wildcards.endSupport,
-            minReadSupport=wildcards.minReadSupport,
-            splicedStatus=wildcards.splicedStatus,
-        ),
-    output:
-        tm="output/mappings/mergedReads/tmergeAll/{capDesign}_min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.tmerge.gff.gz",
-        quant="output/mappings/mergedReads/tmergeAll/{capDesign}_min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.tmerge.expQuant.tsv",
-    shell:
-        r"""
-uuid=$(uuidgen)
-uuidTmpOutT=$(uuidgen)
-uuidTmpOutQ=$(uuidgen)
-for file in `ls {input.tm} | grep -v AlzhBrain`; do
-bn=$(basename $file .HiSS.tmerge.min{wildcards.minReadSupport}reads.splicing_status-{wildcards.splicedStatus}.endSupport-{wildcards.endSupport}.gff.gz )
-
-zcat $file | perl -sne '$_=~s/transcript_id "(\S+)"/transcript_id "=$var=$1"/g; print' -- -var=$bn
-done > {TMPDIR}/$uuid
-echo -e "transcript_id\tspliced\tflrpm\trpm" > {TMPDIR}/$uuidTmpOutQ
-cat {TMPDIR}/$uuid | extractGffAttributeValue.pl transcript_id spliced flrpm rpm | sort|uniq >> {TMPDIR}/$uuidTmpOutQ
-countDups=$(cat {TMPDIR}/$uuidTmpOutQ |cut -f1 |sort|uniq -d |wc -l)
-if [ $countDups -gt 0 ]; then echoerr "$countDups duplicates found"; exit 1; fi;
-cat {TMPDIR}/$uuid  | skipcomments | sort -T {TMPDIR} -k1,1 -k4,4n -k5,5n | tmerge --exonOverhangTolerance {ExonOverhangTolerance} - |sort -T {TMPDIR}    -k1,1 -k4,4n -k5,5n  > {TMPDIR}/$uuidTmpOutT
-cat {TMPDIR}/$uuidTmpOutT | gzip > {output.tm}
-mv {TMPDIR}/$uuidTmpOutQ {output.quant}
-        """
-
-
 rule getAnnotatedGeneDetectionStats:
     input:
-        "output/mappings/mergedReads/gffcompare/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
+        "output/mappings/mergedReads/gffcompare/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.vs.gencode.simple.tsv",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats.tsv",
+        + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats.tsv",
     shell:
         r"""
 uuid=$(uuidgen)
@@ -1208,7 +1111,7 @@ file="$(dirname {input})/$(basename {input} .simple.tsv).tmap"
 totalGenes=$(tail -n+2 $file |cut -f1 | awk '$1!="-"'|sort|uniq|wc -l)
 flGenes=$(tail -n+2 $file | awk '$3=="="' |cut -f1 |sort|uniq|wc -l)
 let nonFlGenes=$totalGenes-$flGenes || true
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t$totalGenes\t$flGenes\t$nonFlGenes" | awk '{{print $0"\t"$6/$5"\t"$7/$5}}'> {TMPDIR}/$uuid.TmpOut
+echo -e "{wildcards.sample}\t$totalGenes\t$flGenes\t$nonFlGenes" | awk '{{print $0"\t"$3/$2"\t"$4/$2}}'> {TMPDIR}/$uuid.TmpOut
 mv {TMPDIR}/$uuid.TmpOut {output}
         """
 
@@ -1217,12 +1120,8 @@ rule aggAnnotatedGeneDetectionStats:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
             splicedStatus=wildcards.splicedStatus,
@@ -1233,8 +1132,8 @@ rule aggAnnotatedGeneDetectionStats:
     shell:
         r"""
 uuid=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tcategory\tcount\tpercent" > {TMPDIR}/$uuid
-cat {input} | awk '{{print $1,$2,$3,$4,"flGenes",$6,$8"\n"$1,$2,$3,$4,"nonFlGenes",$7,$9}}' OFS="\t" | sort -T {TMPDIR} >> {TMPDIR}/$uuid
+echo -e "sample_name\tcategory\tcount\tpercent" > {TMPDIR}/$uuid
+cat {input} | awk '{{print $1,"flGenes",$3,$5"\n"$1,"nonFlGenes",$4,$6}}' OFS="\t" | sort -T {TMPDIR} >> {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output}
         """
 
@@ -1246,17 +1145,12 @@ rule plotAnnotatedGeneDetectionStats:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "gencode.geneDetection.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats"
+            + "gencode.geneDetection.stats/{plotUnit}.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gencode.geneDetection.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave
@@ -1304,11 +1198,13 @@ R_SCRIPT
 
 rule getNtCoverageByGenomePartition:
     input:
-        tm="output/mappings/mergedReads/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gff.gz",
-        gencodePart="output/annotations/{capDesign}.partition.gff",
+        tm="output/mappings/mergedReads/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.gff.gz",
+        gencodePart=lambda wildcards: "output/annotations/"
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".partition.gff",
     output:
         "output/statsFiles/"
-        + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.ntCoverageByGenomePartition.stats.tsv",
+        + "tmp/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.ntCoverageByGenomePartition.stats.tsv",
     conda:
         "../envs/xtools_env.yml"
     shell:
@@ -1321,7 +1217,7 @@ totalNts=$(cat {TMPDIR}/$uuid.tmp.tm.cov.bedtsv | awk '{{print $(NF-2)}}' | sum.
 
 for flag in `cat {TMPDIR}/$uuid.tmp.tm.cov.bedtsv | extractGffAttributeValue.pl region_flag|sort|uniq`; do
 nts=$(cat {TMPDIR}/$uuid.tmp.tm.cov.bedtsv |fgrep "region_flag \"$flag\";" | awk '{{print $(NF-2)}}'|sum.sh)
-echo -e "{wildcards.techname}\t{wildcards.capDesign}\t{wildcards.sizeFrac}\t{wildcards.sampleRep}\t{wildcards.splicedStatus}\t$flag\t$nts" | awk -v t=$totalNts '{{print $0"\t"$7/t}}'; done  > {TMPDIR}/$uuid.tmp.tm.cov.stats.tsv
+echo -e "{wildcards.sample}\t{wildcards.splicedStatus}\t$flag\t$nts" | awk -v t=$totalNts '{{print $0"\t"$4/t}}'; done  > {TMPDIR}/$uuid.tmp.tm.cov.stats.tsv
 
 mv {TMPDIR}/$uuid.tmp.tm.cov.stats.tsv {output}
         """
@@ -1331,12 +1227,8 @@ rule aggNtCoverageByGenomePartition:
     input:
         lambda wildcards: expand(
             "output/statsFiles/"
-            + "tmp/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.ntCoverageByGenomePartition.stats.tsv",
-            filtered_product,
-            techname=TECHNAMES,
-            capDesign=CAPDESIGNS,
-            sizeFrac=SIZEFRACS,
-            sampleRep=SAMPLEREPS,
+            + "tmp/{sample}.HiSS.tmerge.min{minReadSupport}reads.splicing_status-{splicedStatus}.endSupport-{endSupport}.ntCoverageByGenomePartition.stats.tsv",
+            sample=SAMPLES,
             endSupport=wildcards.endSupport,
             minReadSupport=wildcards.minReadSupport,
             splicedStatus=TMSPLICEDSTATUScategories,
@@ -1347,7 +1239,7 @@ rule aggNtCoverageByGenomePartition:
     shell:
         r"""
 uuid=$(uuidgen)
-echo -e "seqTech\tcapDesign\tsizeFrac\tsampleRep\tsplicingStatus\tpartition\tnt_coverage_count\tnt_coverage_percent" > {TMPDIR}/$uuid
+echo -e "sample_name\tsplicingStatus\tpartition\tnt_coverage_count\tnt_coverage_percent" > {TMPDIR}/$uuid
 cat {input} | sort >> {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output}
         """
@@ -1360,17 +1252,12 @@ rule plotNtCoverageByGenomePartition:
     output:
         returnPlotFilenames(
             "output/plots/"
-            + "tmerge.ntCoverageByGenomePartition.stats/{techname}/{capDesign}/{techname}_{capDesign}_{sizeFrac}_{sampleRep}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.ntCoverageByGenomePartition.stats"
+            + "tmerge.ntCoverageByGenomePartition.stats/{plotUnit}.tmerge.min{minReadSupport}reads.endSupport-{endSupport}.ntCoverageByGenomePartition.stats"
         ),
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(
-            wildcards.capDesign,
-            wildcards.sizeFrac,
-            wildcards.sampleRep,
-            wildcards.techname,
-        ),
+        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
     shell:
         r"""
 cat << 'R_SCRIPT' | R --slave

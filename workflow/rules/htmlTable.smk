@@ -5,13 +5,14 @@ rule filterSampleAnnot:
     output:
         temp("output/tmp/{subProject}_samples.tsv"),
     run:
-        if wildcards.subProject == "ALL":
-            sampleAnnot.to_csv(output[0], sep="\t")
-        else:
-            sampleAnnotFiltered = sampleAnnot[
-                sampleAnnot.subProject == wildcards.subProject
-            ]
-            sampleAnnotFiltered.to_csv(output[0], sep="\t")
+        # file paths are not sample metadata: keep them out of the table
+        annot = sampleAnnot.drop(
+            columns=["absolute_path", "hiseq_r1", "hiseq_r2", "capture_targets"],
+            errors="ignore",
+        )
+        if wildcards.subProject != "ALL":
+            annot = annot[annot["project"].astype(str) == wildcards.subProject]
+        annot.to_csv(output[0], sep="\t")
 
 
 #####################
@@ -51,9 +52,19 @@ rule makeHtmlSummaryDashboard:
         else "/dev/null",
         allCagePolyASupportStats if config.get("genomeToCAGEpeaks") else "/dev/null",
         allNovelLociStats if config.get("genomeToAnnotGtf") else "/dev/null",
-        allNovelFlLociStats if config.get("genomeToCAGEpeaks") else "/dev/null",
-        allNovelLociQcStats if config.get("genomeToAnnotGtf") else "/dev/null",
-        allNovelFlLociQcStats if config.get("genomeToCAGEpeaks") else "/dev/null",
+        allNovelFlLociStats
+        if (config.get("genomeToAnnotGtf") and config.get("genomeToCAGEpeaks"))
+        else "/dev/null",
+        allNovelLociQcStats
+        if (config.get("genomeToAnnotGtf") and config.get("REPEATMASKER_DIR"))
+        else "/dev/null",
+        allNovelFlLociQcStats
+        if (
+            config.get("genomeToAnnotGtf")
+            and config.get("genomeToCAGEpeaks")
+            and config.get("REPEATMASKER_DIR")
+        )
+        else "/dev/null",
         allNtCoverageStats if config.get("genomeToAnnotGtf") else "/dev/null",
     conda:
         "../envs/R_env.yml"
