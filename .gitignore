@@ -6,3 +6,10 @@ data/
 output/
 
 resources/test-data/fasta/*.sorted.*
+
+singularity/
+
+# Nextflow logs and outputs
+.nextflow/
+.nextflow.log*
+work/
