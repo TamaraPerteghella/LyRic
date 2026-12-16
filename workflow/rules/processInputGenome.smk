@@ -10,13 +10,14 @@ rule sortIndexGenome:
     conda:
         "../envs/perl_env.yml"
     shell:
-        """
+        r"""
 uuid=$(uuidgen)
 #check for duplicate sequences:
 count=$(cat {input} | fgrep ">" | sort|uniq -d | wc -l)
 if [ $count -gt 0 ]; then echo "$count duplicate sequence IDs found"; exit 1; fi
 
-FastaToTbl {input} | sort -T {TMPDIR} -k1,1 | TblToFasta > {TMPDIR}/$uuid
+# one line per sequence (60-nt chunks separated by tabs) to sort by name, then back to FASTA, without loading sequences into awk:
+LC_ALL=C awk 'function endRecord(){{if(rest!="") printf "\t%s", rest; printf "\n"; rest=""}} /^>/{{if(NR>1) endRecord(); printf "%s", $1; next}} {{rest=rest $0; n=length(rest); for(i=1; i+59<=n; i+=60) printf "\t%s", substr(rest,i,60); rest=substr(rest,i)}} END{{endRecord()}}' {input} | sort -T {TMPDIR} -k1,1 | tr '\t' '\n' > {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output.sorted}
 perl -e 'use Bio::DB::Fasta; my $chrdb = Bio::DB::Fasta->new("{output.sorted}");'
         """
@@ -31,13 +32,14 @@ rule sortIndexGenomeCompressed:
     conda:
         "../envs/perl_env.yml"
     shell:
-        """
+        r"""
 uuid=$(uuidgen)
 #check for duplicate sequences:
 count=$(zcat {input} | fgrep ">" | sort|uniq -d | wc -l)
 if [ $count -gt 0 ]; then echo "$count duplicate sequence IDs found"; exit 1; fi
 
-zcat {input} | FastaToTbl | sort -T {TMPDIR} -k1,1 | TblToFasta > {TMPDIR}/$uuid
+# one line per sequence (60-nt chunks separated by tabs) to sort by name, then back to FASTA, without loading sequences into awk:
+zcat {input} | LC_ALL=C awk 'function endRecord(){{if(rest!="") printf "\t%s", rest; printf "\n"; rest=""}} /^>/{{if(NR>1) endRecord(); printf "%s", $1; next}} {{rest=rest $0; n=length(rest); for(i=1; i+59<=n; i+=60) printf "\t%s", substr(rest,i,60); rest=substr(rest,i)}} END{{endRecord()}}' | sort -T {TMPDIR} -k1,1 | tr '\t' '\n' > {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output.sorted}
 perl -e 'use Bio::DB::Fasta; my $chrdb = Bio::DB::Fasta->new("{output.sorted}");'
         """
@@ -51,7 +53,7 @@ rule makeGenomeFile:
     shell:
         r"""
  uuid=$(uuidgen)
-FastaToTbl {input} | awk '{{print $1"\t"length($2)}}' | sort -k1,1 > {TMPDIR}/$uuid
+awk '/^>/{{if(NR>1) print name"\t"len; name=substr($1,2); len=0; next}} {{len+=length($0)}} END{{print name"\t"len}}' {input} | sort -k1,1 > {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output}
         """
 

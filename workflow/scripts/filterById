@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# Keep (or exclude) the lines whose FIELD is exactly one of the IDs in ID_LIST (one per line, "-" for stdin).
+# Uses a hash lookup, i.e. much less memory than 'grep -F -w -f' on long ID lists.
+# Like tgrep, it exits 0 when no line is selected.
+#
+# usage: filterById keep|exclude ID_LIST FIELD_SEPARATOR FIELD [FILE]
+#   BED name:           filterById keep ids.list '\t' 4 in.bed
+#   GFF transcript_id (2nd attribute): filterById keep ids.list '"' 4 in.gff
+
+set -euo pipefail
+
+mode=$1; ids=$2; separator=$3; field=$4
+shift 4
+case $mode in keep|exclude) ;; *) echo "filterById: unknown mode '$mode'" >&2; exit 2;; esac
+if [ "$ids" = "-" ]; then ids=/dev/stdin; fi
+
+awk -F "$separator" -v mode="$mode" -v ids="$ids" -v field="$field" '
+BEGIN {
+    while ((status = (getline id < ids)) > 0) wanted[id]
+    if (status < 0) { print "filterById: cannot read " ids > "/dev/stderr"; failed = 1; exit 2 }
+}
+(($field in wanted) ? "keep" : "exclude") == mode
+END { if (failed) exit 2 }
+' "$@"

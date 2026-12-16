@@ -3,18 +3,34 @@ software-deployment-method:
   - conda
   - apptainer
 local-cores: 1
+# CPU and memory limits: edit them here.
+# Do not use --set-threads / --set-resources on the command line for a single rule: they replace the whole list below.
+# The total used by jobs running together is limited with --cores and --resources mem_mb=<MB>.
 default-resources:
   runtime: 10
   mem_mb: 500
+# threads passed to the tools (never more than --cores)
 set-threads:
   longReadMapping: 2
+  bamqc: 2
+  makeStarIndex: 3
+  hiSeqReadMapping: 12
+# mem_mb is a hard limit only for samtools sort (longReadMapping: 75%, hiSeqReadMapping: 25%) and Java (bamqc: 75%).
+# For anything else (e.g. minimap2, STAR) it is what the job is expected to need, used for scheduling.
 set-resources:
   sortIndexGenome:
     mem_mb: 2000
+  sortIndexGenomeCompressed:
+    mem_mb: 2000
   longReadMapping:
-    cpus_per_task: 2
+    cpus_per_task: 2 # keep equal to its threads above
     mem_mb: 5000
   bamqc:
     mem_mb: 2000
   getNtCoverageByGenomePartition:
     mem_mb: 1000
+  # STAR: not measured, sized for a human genome (~30 GB index)
+  makeStarIndex:
+    mem_mb: 40000
+  hiSeqReadMapping:
+    mem_mb: 40000

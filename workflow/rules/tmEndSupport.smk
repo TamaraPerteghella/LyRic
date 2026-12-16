@@ -30,7 +30,7 @@ rule cageSupportedfivepEnds:
 uuidTmpOut=$(uuidgen)
 
 
-cat {input.fivePends} | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  | bedtools slop -s -l 50 -r 50 -i stdin -g {input.genome} | bedtools intersect -u -s -a stdin -b {input.cagePeaks} | cut -f4 | fgrep -w -f - {input.tms} > {TMPDIR}/$uuidTmpOut
+cat {input.fivePends} | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  | bedtools slop -s -l 50 -r 50 -i stdin -g {input.genome} | bedtools intersect -u -s -a stdin -b {input.cagePeaks} | cut -f4 | filterById keep - '\\t' 4 {input.tms} > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -51,7 +51,7 @@ rule dhsSupportedfivepEnds:
 uuidTmpOut=$(uuidgen)
 
 
-cat {input.fivePends} | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  | bedtools intersect -u -a stdin -b {input.dhsPeaks} | cut -f4 | fgrep -w -f - {input.tms} > {TMPDIR}/$uuidTmpOut
+cat {input.fivePends} | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  | bedtools intersect -u -a stdin -b {input.dhsPeaks} | cut -f4 | filterById keep - '\\t' 4 {input.tms} > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -136,7 +136,7 @@ uuidTmpOut=$(uuidgen)
 cat {input.polyAsites} |sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuid.polyAsites.bed
 
 
-cat {input.threePends} | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n    | bedtools slop -s -l 5 -r 5 -i stdin -g {input.genome} | bedtools intersect -u -s -a stdin -b {TMPDIR}/$uuid.polyAsites.bed | cut -f4 | tgrep -F -w -f - {input.tms} > {TMPDIR}/$uuidTmpOut
+cat {input.threePends} | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n    | bedtools slop -s -l 5 -r 5 -i stdin -g {input.genome} | bedtools intersect -u -s -a stdin -b {TMPDIR}/$uuid.polyAsites.bed | cut -f4 | filterById keep - '\\t' 4 {input.tms} > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -163,29 +163,29 @@ uuidTmpOutG=$(uuidgen)
 zcat {input.tms} > {TMPDIR}/$uuid.tms
 cat {TMPDIR}/$uuid.tms |extractGffAttributeValue.pl transcript_id | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.all.list
 
-cat {input.polyA} | tgrep -F -w -f {TMPDIR}/$uuid.all.list | cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.polyA.list
-cat {input.cage} | tgrep -F -w -f {TMPDIR}/$uuid.all.list | cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.cage.list
+cat {input.polyA} | filterById keep {TMPDIR}/$uuid.all.list '\t' 4 | cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.polyA.list
+cat {input.cage} | filterById keep {TMPDIR}/$uuid.all.list '\t' 4 | cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.cage.list
 cat {TMPDIR}/$uuid.polyA.list {TMPDIR}/$uuid.cage.list |sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.cageOrPolyA.list
 comm -1 -2 {TMPDIR}/$uuid.polyA.list {TMPDIR}/$uuid.cage.list |sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid.cage+PolyA.list
 
 comm -2 -3 {TMPDIR}/$uuid.all.list {TMPDIR}/$uuid.cageOrPolyA.list > {TMPDIR}/$uuid.noCageNoPolyA.list
 noCageNoPolyA=$(cat {TMPDIR}/$uuid.noCageNoPolyA.list |wc -l)
-tgrep -F -w -f {TMPDIR}/$uuid.noCageNoPolyA.list {TMPDIR}/$uuid.tms | gff2bed_full.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n     > {TMPDIR}/$uuid.noCageNoPolyA.bed
+filterById keep {TMPDIR}/$uuid.noCageNoPolyA.list '"' 4 {TMPDIR}/$uuid.tms | gff2bed_full.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n     > {TMPDIR}/$uuid.noCageNoPolyA.bed
 mv {TMPDIR}/$uuid.noCageNoPolyA.bed {output.noCageNoPolyABed}
 
 comm -2 -3 {TMPDIR}/$uuid.cage.list {TMPDIR}/$uuid.polyA.list > {TMPDIR}/$uuid.cageOnly.list
 cageOnly=$(cat {TMPDIR}/$uuid.cageOnly.list |wc -l)
-tgrep -F -w -f {TMPDIR}/$uuid.cageOnly.list {TMPDIR}/$uuid.tms | gff2bed_full.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuid.cageOnly.bed
+filterById keep {TMPDIR}/$uuid.cageOnly.list '"' 4 {TMPDIR}/$uuid.tms | gff2bed_full.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuid.cageOnly.bed
 mv {TMPDIR}/$uuid.cageOnly.bed {output.cageOnlyBed}
 
 comm -2 -3 {TMPDIR}/$uuid.polyA.list {TMPDIR}/$uuid.cage.list > {TMPDIR}/$uuid.polyAOnly.list
 polyAOnly=$(cat {TMPDIR}/$uuid.polyAOnly.list |wc -l)
-tgrep -F -w -f {TMPDIR}/$uuid.polyAOnly.list {TMPDIR}/$uuid.tms | gff2bed_full.pl - | sort -T {TMPDIR}    -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuid.polyAOnly.bed
+filterById keep {TMPDIR}/$uuid.polyAOnly.list '"' 4 {TMPDIR}/$uuid.tms | gff2bed_full.pl - | sort -T {TMPDIR}    -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuid.polyAOnly.bed
 mv {TMPDIR}/$uuid.polyAOnly.bed {output.polyAOnlyBed}
 
 cageAndPolyA=$(cat {TMPDIR}/$uuid.cage+PolyA.list | wc -l)
 let total=$noCageNoPolyA+$cageOnly+$polyAOnly+$cageAndPolyA
-tgrep -F -w -f {TMPDIR}/$uuid.cage+PolyA.list {TMPDIR}/$uuid.tms |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n     > {TMPDIR}/$uuidTmpOutG
+filterById keep {TMPDIR}/$uuid.cage+PolyA.list '"' 4 {TMPDIR}/$uuid.tms |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n     > {TMPDIR}/$uuidTmpOutG
 cat {TMPDIR}/$uuidTmpOutG | gzip > {output.FLgff}
 cat {TMPDIR}/$uuidTmpOutG |gff2bed_full.pl - | sort -T {TMPDIR}     -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuidTmpOutB
 mv {TMPDIR}/$uuidTmpOutB {output.FLbed}

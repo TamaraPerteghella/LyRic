@@ -29,7 +29,8 @@ echoerr "Mapping done"
 echoerr "Creating/sorting BAM"
 samtools view -H {TMPDIR}/$uuid > {TMPDIR}/$uuid.2
 samtools view -F 256 -F4 -F 2048 {TMPDIR}/$uuid >> {TMPDIR}/$uuid.2
-cat {TMPDIR}/$uuid.2 | samtools sort -T {TMPDIR}  --threads {threads}  -m 5G - > {TMPDIR}/$uuidTmpOut
+# -m is per thread: share 75% of the job's memory between threads, the rest is for overhead
+cat {TMPDIR}/$uuid.2 | samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
 echoerr "Done creating/sorting BAM"
 #sleep 200s
 samtools index {TMPDIR}/$uuidTmpOut
@@ -59,12 +60,14 @@ rule bamqc:
         "output/mappings/longReadMapping/{sample}.bam",
     output:
         "output/mappings/longReadMapping/bamqc/{sample}/genome_results.txt",
+    threads: 2
     conda:
         "../envs/qualimap_env.yml"
     shell:
         """
  unset DISPLAY # for JAVA
- qualimap bamqc -bam  {input} -outdir $(dirname {output}) --java-mem-size=25G
+ # Java heap: 75% of the job's memory, the rest is for JVM overhead
+ qualimap bamqc -bam  {input} -outdir $(dirname {output}) -nt {threads} --java-mem-size=$(( {resources.mem_mb} * 3 / 4 ))M
 
         """
 
@@ -434,7 +437,9 @@ rule getReadBiotypeClassification:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-bedtools intersect -split -wao -bed -a {input.reads} -b {input.ann} {params.grepSpikeIns} |perl -lane '$line=$_; $gid="NA"; $gt="nonExonic"; if($line=~/gene_id "(\S+)";/){{$gid=$1}}; if ($line=~/gene_type "(\S+)";/){{$gt=$1}}; print "$F[3]\t$gid\t$gt\t$F[-1]"'|cut -f1,3|sort -T {TMPDIR} |uniq | gzip > {TMPDIR}/$uuidTmpOut.2
+# keep only the attributes used below (they are repeated for each read/exon overlap)
+awk 'BEGIN{{FS=OFS="\t"}} {{attributes=""; if(match($9, /gene_id "[^"]+";/)) attributes=substr($9, RSTART, RLENGTH); if(match($9, /gene_type "[^"]+";/)) attributes=attributes" "substr($9, RSTART, RLENGTH); $9=attributes; print}}' {input.ann} > {TMPDIR}/$uuidTmpOut.ann.gtf
+bedtools intersect -split -wao -bed -a {input.reads} -b {TMPDIR}/$uuidTmpOut.ann.gtf {params.grepSpikeIns} |perl -lane '$line=$_; $gid="NA"; $gt="nonExonic"; if($line=~/gene_id "(\S+)";/){{$gid=$1}}; if ($line=~/gene_type "(\S+)";/){{$gt=$1}}; print "$F[3]\t$gid\t$gt\t$F[-1]"'|cut -f1,3|sort -T {TMPDIR} |uniq | gzip > {TMPDIR}/$uuidTmpOut.2
 mv  {TMPDIR}/$uuidTmpOut.2 {output}
         """
 

@@ -3,6 +3,7 @@ rule makeStarIndex:
         genome=config["GENOMESDIR"] + "{genome}.sorted.fa",
     output:
         config["GENOMESDIR"] + "STARshort_indices/" + "{genome}/SA",
+    threads: 3
     conda:
         "../envs/star_env.yml"
     shell:
@@ -10,7 +11,7 @@ rule makeStarIndex:
 uuid=$(uuidgen)
 #mkdir -p {TMPDIR}/$uuid ;
 #mkdir -p $(dirname {output});
-STAR --runMode genomeGenerate --runThreadN 3 --genomeDir {TMPDIR}/$uuid --genomeFastaFiles {input}
+STAR --runMode genomeGenerate --runThreadN {threads} --genomeDir {TMPDIR}/$uuid --genomeFastaFiles {input}
 mv -f {TMPDIR}/$uuid/* $(dirname {output})
         """
 
@@ -33,6 +34,7 @@ rule hiSeqReadMapping:
 uuidTmpOut=$(uuidgen)
 
 echoerr "Mapping"
+# samtools sort runs together with STAR: it gets 25% of the job's memory (shared between threads), the rest is for STAR
 #mkdir -p output/mappings/STAR/`basename {output}`/
 STAR \
 --runThreadN {threads} \
@@ -56,7 +58,7 @@ STAR \
 --outFilterIntronMotifs RemoveNoncanonical \
 --outSAMstrandField intronMotif \
 --outSAMattributes NH HI NM MD AS nM XS \
-| samtools view -b -u -S - | samtools sort -T {TMPDIR}    -@ 2   -m 15000000000 - > {TMPDIR}/$uuidTmpOut
+| samtools view -b -u -S - | samtools sort -T {TMPDIR}    -@ {threads}   -m $(( {resources.mem_mb} / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
 sleep 200s
 samtools index {TMPDIR}/$uuidTmpOut
 echoerr "Mapping done"

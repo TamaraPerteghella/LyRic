@@ -32,7 +32,7 @@ rule removeWrongPolyAs:
     shell:
         """
 uuidTmpOut=$(uuidgen)
-cat {input.polyA} | fgrep -v -w -f {input.wrongPolyAs} > {TMPDIR}/$uuidTmpOut
+cat {input.polyA} | filterById exclude {input.wrongPolyAs} '\\t' 4 > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -221,13 +221,13 @@ samtools view -F 256 -F4 -F 2048 {input.bam} | samHQintrons.pl --minQual {params
 comm -1 -2 {TMPDIR}/$uuid.HQintrons.reads.list {TMPDIR}/$uuid.reads.hcSJs.list.tmp > {TMPDIR}/$uuid.reads.hcSJs.list
 
 
-tgrep -F -w -f {TMPDIR}/$uuid.reads.hcSJs.list {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.gtag.gff
+filterById keep {TMPDIR}/$uuid.reads.hcSJs.list '"' 4 {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.gtag.gff
 wc -l {TMPDIR}/$uuid.gtag.gff
 cat {TMPDIR}/$uuid.str.gff | extractGffAttributeValue.pl transcript_id | sort -T {TMPDIR} |uniq -u > {TMPDIR}/$uuid.tmp
-tgrep -F -w -f {TMPDIR}/$uuid.tmp {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.tmp2
+filterById keep {TMPDIR}/$uuid.tmp '"' 4 {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.tmp2
 cat {TMPDIR}/$uuid.tmp2     > {TMPDIR}/$uuid.monoPolyA.gff
  echo $?
-cat {TMPDIR}/$uuid.gtag.gff {TMPDIR}/$uuid.monoPolyA.gff | fgrep -vw -f {input.intraPriming} -| sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip> {TMPDIR}/$uuidTmpOutG
+cat {TMPDIR}/$uuid.gtag.gff {TMPDIR}/$uuid.monoPolyA.gff | filterById exclude {input.intraPriming} '"' 4 | sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip> {TMPDIR}/$uuidTmpOutG
 mv {TMPDIR}/$uuidTmpOutG {output.gff}
         """
 
@@ -295,7 +295,7 @@ uuid=$(uuidgen)
 uuidTmpOut=$(uuidgen)
 join -v1 -1 2 -2 1 {input.lrIntrons} {input.hiSeqIntrons} |awk '{{print $2"\t"$1}}' > {TMPDIR}/$uuid.{wildcards.sample}.introns.noHiSeq.tsv
 zcat {input.hcgmGTF} > {TMPDIR}/$uuid.$(basename {input.hcgmGTF} .gz)
-cut -f1 {TMPDIR}/$uuid.{wildcards.sample}.introns.noHiSeq.tsv | sort -T {TMPDIR} |uniq | fgrep -wv -f - {TMPDIR}/$uuid.$(basename {input.hcgmGTF} .gz) |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip > {TMPDIR}/$uuidTmpOut
+cut -f1 {TMPDIR}/$uuid.{wildcards.sample}.introns.noHiSeq.tsv | sort -T {TMPDIR} |uniq | filterById exclude - '"' 4 {TMPDIR}/$uuid.$(basename {input.hcgmGTF} .gz) |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 else
 ln -srf {input.hcgmGTF} {output}
@@ -816,7 +816,8 @@ bedtools coverage -sorted -g {input.genome} -bed -split -nonamecheck -counts -a 
 mv {TMPDIR}/$uuid.2 {output.gencode}
 
 #tmerge
-zcat {input.tmerge} > {TMPDIR}/$uuid.a
+# keep only transcript_id: the other attributes are not used here, and are huge (read lists repeated on each exon)
+zcat {input.tmerge} | awk 'BEGIN{{FS=OFS="\t"}} match($9, /transcript_id "[^"]+";/){{$9=substr($9, RSTART, RLENGTH); print}}' > {TMPDIR}/$uuid.a
 bedtools intersect -s -wao -a {TMPDIR}/$uuid.a -b {TMPDIR}/$uuid.a | buildLoci.pl - | extract_locus_coords.pl -| sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n    > {TMPDIR}/$uuid.3
 
 bedtools coverage -sorted -g {input.genome}  -bed -split -nonamecheck -counts -a {TMPDIR}/$uuid.3 -b {input.bam}  |sort -k7,7nr | cut -f1-4,7 | awk -v s={wildcards.sample} '{{print s"\t"$0}}' > {TMPDIR}/$uuid.4
