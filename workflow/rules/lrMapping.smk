@@ -176,70 +176,11 @@ rule plotBamqcStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-library(data.table)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-plotBase <- "p <- ggplot(data=dat, aes(x=1, y=errorRate, fill=errorCategory)) +
-geom_bar(stat='identity') + scale_fill_manual(values=c(deletions = '#bfbfbf', insertions = '#ffa64d', mismatches = '#1a1aff')) + ylab('# Errors per mapped base') + xlab('') + guides(fill = guide_legend(title='Error class')) +
-scale_y_continuous(labels = label_scientific(digits = 1)) +
-
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output.allErrors[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output.allErrors[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output.allErrors[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output.allErrors[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output.allErrors[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-
-
-datDeletionsOnly <- subset(dat, errorCategory=='deletions')
-
-plotBase <- "p <- ggplot(data=datDeletionsOnly, aes(x=1, y=errorRate, fill=errorCategory)) +
-geom_bar(stat='identity') + scale_fill_manual(values=c(deletions = '#bfbfbf')) + ylab('# Errors per mapped base') + xlab('') + guides(fill = guide_legend(title='Error class')) +
-scale_y_continuous(labels = label_scientific(digits = 1)) +
-
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output.deletionsOnly[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output.deletionsOnly[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output.deletionsOnly[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output.deletionsOnly[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output.deletionsOnly[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotBamqcStats.R {input} {params.singleSample} {output.allErrors} {output.deletionsOnly} {params.samples}
         """
 
 
@@ -298,49 +239,13 @@ rule plotMappingStats:
             + "lrMapping.basic.stats/{plotUnit}.lrMapping.basic.stats"
         ),
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     conda:
         "../envs/R_env.yml"
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-plotBase <- "p <- ggplot(data=dat, aes(x=1, y=percentMappedReads, fill=sample_name)) +
-geom_bar(width=0.75,stat='identity', position=position_dodge(width=0.9)) +
-scale_fill_manual(values=rep('#b3b3b3', length(unique(dat$sample_name))), name=NULL, labels=NULL) +
-geom_hline(aes(yintercept=1), linetype='dashed', alpha=0.7, size=lineSize)+
-geom_text(aes(group=sample_name, y=0.01, label = paste(sep='',percent(percentMappedReads),'\n','(',comma(mappedReads),')')), angle=90, size=geom_textSize, hjust=0, vjust=0.5, position = position_dodge(width=0.9)) +
-scale_y_continuous(limits = c(0, 1), labels = scales::percent) +
-xlab ('') +
-{GGPLOT_PUB_QUALITY} + theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) + "
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotMappingStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -372,55 +277,13 @@ rule plotSpikeInsMappingStats:
             + "lrMapping.spikeIns.stats/{plotUnit}.lrMapping.spikeIns.stats"
         ),
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     conda:
         "../envs/R_env.yml"
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-maxY <- max(dat$percent)
-plotBase <- "p <- ggplot(data=dat, aes(x=1, y=percent, fill=category)) +
-geom_bar(stat='identity', position=position_dodge()) +
-geom_text(position = position_dodge(width = 0.9), size=geom_textSize, aes(y = 0, label = paste(sep='',percent(percent),'\n','(',comma(count),')')), hjust = 0, vjust = 0.5, angle=90) +
-scale_fill_manual(values=c('ERCCs' = '#e4b5ff', 'SIRVs' = '#5edba9')) +
-ylab('% reads mapped on\nspike-in sequences') +
-xlab('') +
-guides(fill = guide_legend(title='Spike-in set'))+
-scale_y_continuous(labels=percent)+
-expand_limits(y=c(0,maxY))+
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotSpikeInsMappingStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -545,54 +408,9 @@ rule plotReadToBiotypeBreakdownStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
-        BtPalette=lambda wildcards: (
-            simpleBiotypes_Rpalette_woSpikeins
-            if wildcards.spikeInCategories == "woSpikeIns"
-            else simpleBiotypes_Rpalette
-        ),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-library(data.table)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-dat$biotype=factor(dat$biotype, levels=names({params.BtPalette}), ordered=TRUE)  #otherwise the manual scale is not ordered correctly and "drop=FALSE" (include categories in scale that are absent from data frame) is ignored
-
-plotBase <- "p <- ggplot(data=dat, aes(x=1, y=readOverlapsPercent, fill=biotype)) +
-geom_bar(stat='identity') + scale_fill_manual(values={params.BtPalette}, drop = FALSE) + ylab('% read overlaps') + xlab('') + guides(fill = guide_legend(title='Region/biotype')) +
-scale_y_continuous(labels = scales::percent) + coord_cartesian(ylim=c(0,1)) +
-
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotReadToBiotypeBreakdownStats.R {input} {wildcards.spikeInCategories} {params.singleSample} {output} {params.samples}
         """

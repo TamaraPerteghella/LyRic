@@ -67,53 +67,11 @@ rule plotTargetCoverageStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-
-wXyPlot = wXyPlot * 1.2
-hXyPlot = hXyPlot * 1.2
-
-plotBase <- "p <- ggplot(dat, aes(x=1, y=percentDetectedTargets, fill=targetType)) +
-geom_bar(width=0.75,stat='identity', position=position_dodge(width=0.9)) +
-scale_fill_manual(values={long_Rpalette}) +
-geom_hline(aes(yintercept=1), linetype='dashed', alpha=0.7, size=lineSize) +
-geom_text(size=geom_textSize, aes(group=targetType, y=0.01, label = paste(sep='',percent(percentDetectedTargets),' / ','(',comma(detectedTargets),')')), angle=90, size=2.5, hjust=0, vjust=0.5, position = position_dodge(width=0.9)) +
-ylab('% targeted regions detected') +
-xlab('') +
-scale_y_continuous(limits = c(0, 1), labels = scales::percent)+
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} + "
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotTargetCoverageStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -260,52 +218,11 @@ if SIRVpresent:
         conda:
             "../envs/R_env.yml"
         params:
-            filterDat=lambda wildcards: multi_figures(wildcards.sample),
+            samples=lambda wildcards: plotUnitSamples(wildcards.sample),
+            singleSample=lambda wildcards: isSingleSamplePlot(wildcards.sample),
         shell:
             r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-library(ggforce)
-
-cbPalette <- c('Sn'='#ffb366', 'Pr'='#2d8659')
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-plotBase <- "p <- ggplot(dat, aes(x=level, y=value)) +
-#geom_mark_rect(aes(filter = level == 'Transcript' & metric == 'Pr'), size=2, expand = unit(7, 'mm'), radius = unit(4, 'mm'), color='#4d4d4d', fill='#ffff00') +
-geom_point(aes(color=metric), shape=18, size=lineSize*15, alpha=0.7) +
-scale_colour_manual (values=cbPalette, name='Metric', breaks=c('Sn', 'Pr'))+
-ylab('Sn | Pr (%)') +
-xlab('Evaluation level') +
-scale_x_discrete(limits=c('Base', 'Locus', 'Exon', 'Intron', 'Intronchain', 'Transcript')) +
-scale_y_continuous() +
-expand_limits(y=c(0,100))+
-theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
-{GGPLOT_PUB_QUALITY} + "
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotGffCompareSirvStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -364,48 +281,11 @@ if SIRVpresent:
         conda:
             "../envs/R_env.yml"
         params:
-            filterDat=lambda wildcards: multi_figures(wildcards.sample),
+            samples=lambda wildcards: plotUnitSamples(wildcards.sample),
+            singleSample=lambda wildcards: isSingleSamplePlot(wildcards.sample),
         shell:
             r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-palette <- c('end-to-end' = '#00e600', 'absent' = '#666666', 'partial' = '#ff0066')
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-plotBase <- "p <- ggplot(dat, aes(x=concentration, y=length, color=detectionStatus)) + geom_point(alpha=0.8, shape=18) +
-coord_trans(x='log2') +
-scale_color_manual(values=palette) +
-xlab('SIRV molarity (fmol/uL)') +
-ylab('SIRV length (nt)') +
-{GGPLOT_PUB_QUALITY} + "
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotSirvDetectionStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -500,53 +380,11 @@ rule plotGffCompareGencodeSnPrStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-cbPalette <- c('Sn'='#ffb366', 'Pr'='#2d8659')
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-hXyPlot = hXyPlot +1
-wXyPlot = wXyPlot +1
-
-plotBase <- "p <- ggplot(dat, aes(x=level, y=value)) +
-geom_point(aes(color=metric), shape=18, size=lineSize, alpha=0.7) +
-scale_colour_manual (values=cbPalette, name='Metric', breaks=c('Sn', 'Pr'))+
-ylab('Sn | Pr (%)') +
-xlab('Evaluation level') +
-scale_y_continuous() +
-expand_limits(y=c(0,100))+
-theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
-{GGPLOT_PUB_QUALITY} + "
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotGffCompareGencodeSnPrStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -584,55 +422,11 @@ rule plotGffCompareStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-dat$category<-factor(dat$category, ordered=TRUE, levels=rev(c('Intergenic', 'Extends', 'Intronic', 'Overlaps', 'Antisense', 'Equal', 'Included')))
-palette <- c('Intergenic' = '#0099cc', 'Extends' ='#00bfff', 'Intronic' = '#4dd2ff', 'Overlaps' = '#80dfff', 'Antisense' = '#ccf2ff', 'Equal' = '#c65353', 'Included' ='#d98c8c')
-
-plotBase <- "p <- ggplot(dat[order(dat$category), ], aes(x=1, y=count, fill=category)) +
-geom_bar(stat='identity') +
-scale_fill_manual(values=palette) +
-ylab('# TMs') +
-xlab('') +
-guides(fill = guide_legend(title='Category'))+
-scale_y_continuous(labels=scientific)+
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotGffCompareStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -690,135 +484,10 @@ rule plotTmVsGencodeLengthStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(dplyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-library(ggExtra)
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-palette <- c('unspliced' = '#cc3300', 'spliced' = '#0099cc', 'all' = '#666666')
-dat$len <- as.numeric(dat$len)
-dat$ref_match_len <- as.numeric(dat$ref_match_len)
-
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-datAll <- subset(dat, splicingStatus=='all')
-
-wXyPlot = horizCats * 2.5
-hXyPlot = vertCats * 2.5
-
-# geom_textSize=geom_textSize-1
-dat %>%
-  group_by(splicingStatus) %>%
-  summarise(n=n()) -> datSumm
-
-summaryStats = transform(datSumm, Label = paste0('N= ', comma(n)) )
-
-plotBase <- "p <- ggplot(dat, aes(x=ref_match_len, y=len, color=splicingStatus)) +
-geom_abline(intercept=0, alpha=0.09, size=lineSize) +
-geom_point(alpha=0.1,size=0.5, stroke = 0) +
-#geom_density_2d(size=0.1, alpha=0.3) +
-scale_y_log10(limits=c(100,10000)) +
-scale_x_log10(limits=c(100, 20000)) +
-geom_smooth() +
-annotate(x=100, y=10000,  label=paste('Pearson: ', round(cor(datAll$len, datAll$ref_match_len, method='pearson'),2)), geom='text', size=geom_textSize, color='#666666', hjust=0, vjust=1) +
-annotate(x=100, y=7000,     label=paste('Spearman: ', round(cor(datAll$len, datAll$ref_match_len, method='spearman'),2)), geom='text', size=geom_textSize, color='#666666', hjust=0, vjust=1) +
-
-geom_text(data = summaryStats[summaryStats$splicingStatus=='all',], aes(label = Label, x = 100, y = 2000), hjust=0, vjust=-1,    size=geom_textSize, show.legend=FALSE) +
-geom_text(data = summaryStats[summaryStats$splicingStatus=='unspliced',], aes(label = Label, x = 100, y = 2000), hjust=0, vjust=0,  size=geom_textSize, show.legend=FALSE) +
-geom_text(data = summaryStats[summaryStats$splicingStatus=='spliced',], aes(label = Label, x = 100, y = 2000), hjust=0, vjust=1,  size=geom_textSize, show.legend=FALSE) +
-
-guides(color = guide_legend(title='TM splicing\nstatus'))+
-xlab('Annotated length\n(mature RNA, nts)') +
-ylab('TM length\n(mature RNA, nts)') +
-scale_color_manual(values=palette) +
-{GGPLOT_PUB_QUALITY} + theme(legend.position='left') "
-
-plotFull <- parse(text =plotBase)
-pXy <- eval(plotFull)
-legend <- get_legend(pXy)
-pXyNoLegend <- pXy + theme(legend.position='none')
-pXyMar <- ggMarginal(pXy, groupColour = TRUE, groupFill = TRUE, xparams = list(size=0.1), yparams = list(size=0.1))
-pXyMarNoLegend <- ggMarginal(pXyNoLegend, groupColour = TRUE, groupFill = TRUE, xparams = list(size=0.1), yparams = list(size=0.1))
-
-legendOnly <- grid.arrange(legend)
-pXyGrob <- as.grob(pXyMar)
-pXyNoLegendGrob <- as.grob(pXyMarNoLegend)
-
-hLegendOnly <- convertUnit(sum(legend$heights), 'in', valueOnly=TRUE)
-wLegendOnly <- convertUnit(sum(legend$widths), 'in', valueOnly=TRUE)
-
-hXyPlot <- hXyPlot
-wXyPlot <- wXyPlot +2
-
-hXyNoLegendPlot<- hXyPlot
-wXyNoLegendPlot<- wXyPlot - wLegendOnly
-
-save_plot('{output.bySS[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output.bySS[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output.bySS[2]}', pXyMar, base_width=wXyPlot, base_height=hXyPlot)
-save_plot('{output.bySS[3]}', pXyMar, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output.bySS[4]}', pXyMarNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-
-plotBase <- "p <- ggplot(datAll, aes(x=ref_match_len, y=len, color=splicingStatus)) +
-geom_abline(intercept=0, alpha=0.09, size=lineSize) +
-geom_point(alpha=0.1,size=0.5, stroke = 0) +
-#geom_density_2d(size=0.1, alpha=0.3) +
-scale_y_log10(limits=c(100,10000)) +
-scale_x_log10(limits=c(100, 20000)) +
-geom_smooth() +
-annotate(x=100, y=10000,  label=paste('Pearson: ', round(cor(datAll$len, datAll$ref_match_len, method='pearson'),2)), geom='text', size=geom_textSize, color='#666666', hjust=0, vjust=1) +
-annotate(x=100, y=7000,     label=paste('Spearman: ', round(cor(datAll$len, datAll$ref_match_len, method='spearman'),2)), geom='text', size=geom_textSize, color='#666666', hjust=0, vjust=1) +
-geom_text(data = summaryStats[summaryStats$splicingStatus=='all',], aes(label = Label, x = 100, y = 2000), hjust=0, vjust=-1,    size=geom_textSize, show.legend=FALSE) +
-
-guides(color = guide_legend(title='TM splicing\nstatus'))+
-xlab('Annotated length\n(mature RNA, nts)') +
-ylab('TM length\n(mature RNA, nts)') +
-scale_color_manual(values=palette) +
-{GGPLOT_PUB_QUALITY} + theme(legend.position='left') "
-
-plotFull <- parse(text =plotBase)
-pXy <- eval(plotFull)
-legend <- get_legend(pXy)
-pXyNoLegend <- pXy + theme(legend.position='none')
-pXyMar <- ggMarginal(pXy, groupColour = TRUE, groupFill = TRUE, xparams = list(size=0.1), yparams = list(size=0.1))
-pXyMarNoLegend <- ggMarginal(pXyNoLegend, groupColour = TRUE, groupFill = TRUE, xparams = list(size=0.1), yparams = list(size=0.1))
-
-legendOnly <- grid.arrange(legend)
-pXyGrob <- as.grob(pXyMar)
-pXyNoLegendGrob <- as.grob(pXyMarNoLegend)
-
-hLegendOnly <- convertUnit(sum(legend$heights), 'in', valueOnly=TRUE)
-wLegendOnly <- convertUnit(sum(legend$widths), 'in', valueOnly=TRUE)
-
-hXyNoLegendPlot<- hXyPlot
-wXyNoLegendPlot<- wXyPlot - wLegendOnly
-
-save_plot('{output.all[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output.all[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output.all[2]}', pXyMar, base_width=wXyPlot, base_height=hXyPlot)
-save_plot('{output.all[3]}', pXyMar, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output.all[4]}', pXyMarNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotTmVsGencodeLengthStats.R {input} {output.bySS} {output.all} {params.samples}
         """
 
 
@@ -1048,53 +717,11 @@ rule plotNovelIntergenicLociStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-dat$category<-factor(dat$category, ordered=TRUE, levels=rev(c('intronic', 'intergenic')))
-plotBase <- "p <- ggplot(dat[order(dat$category), ], aes(x=1, y=count, fill=category)) +
-geom_bar(stat='identity') +
-ylab('# Novel loci') +
-scale_y_continuous(labels=comma)+
-scale_fill_manual (values=c(intronic='#8cd9b3', intergenic='#00b386'))+
-xlab('') +
-guides(fill = guide_legend(title='Category\n(w.r.t. GENCODE)'))+
-geom_text(position = 'stack', size=geom_textSize, aes( y = count, label = comma(count), hjust = 0.5, vjust = 1))+
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY}  +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotNovelIntergenicLociStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -1150,49 +777,11 @@ rule plotAnnotatedGeneDetectionStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-dat$category<-factor(dat$category, ordered=TRUE, levels=rev(c('flGenes', 'nonFlGenes')))
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-plotBase <- "p <- ggplot(dat[order(dat$category), ], aes(x=1, y=count, fill=category)) +
-geom_bar(stat='identity') +
-scale_fill_manual(values=c('flGenes' = '#4da6ff', 'nonFlGenes' = '#cc9046ff'), labels = c(flGenes = 'Full-length', nonFlGenes = 'Partial')) +
-ylab('# GENCODE genes detected') +
-xlab('') +
-guides(fill = guide_legend(title='Category'))+
-scale_y_continuous(labels=scientific)+
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotAnnotatedGeneDetectionStats.R {input} {params.singleSample} {output} {params.samples}
         """
 
 
@@ -1257,55 +846,9 @@ rule plotNtCoverageByGenomePartition:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(dplyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-dat <- filter(dat, splicingStatus=='all')
-dat <- select(dat, -splicingStatus)
-
-
-dat$partition<-factor(dat$partition, ordered=TRUE)
-plotBase <- "p <- ggplot(dat[order(dat$partition), ], aes(x=1, y=nt_coverage_count, fill=partition)) +
-geom_bar(stat='identity') +
-ylab('# genomic nts covered') +
-xlab('') +
-#scale_y_continuous(labels=comma)+
-scale_fill_manual (values=c(intron='#d98c8c', intergenic='#33ccff', CDS='#00e64d', exonOfNCT='#6666ff', exonOfPseudo='#e066ff', UTR='#999966'))+
-guides(fill = guide_legend(title='Category\n(w.r.t. GENCODE)'))+
-#geom_text(position = 'stack', size=geom_textSize, aes( y = count, label = paste(sep='',percent(round(percent, digits=2)),' / ','(',comma(count),')'), hjust = 0.5, vjust = 1))+
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY}  +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotNtCoverageByGenomePartition.R {input} {params.singleSample} {output} {params.samples}
         """

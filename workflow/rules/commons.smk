@@ -10,105 +10,20 @@ def returnPlotFilenames(basename):
     return plotsList
 
 
-def multi_figures(plotUnit, splicing_status=None):
+def plotUnitSamples(plotUnit):
     ################################################
-    ### return ggplot figure settings as dictionary
-    ### plotUnit is a sample (one plot per sample) or a group of samples
-    ### (see PLOT_UNITS; one facet per sample): data are filtered on sample_name
+    ### samples shown in the plots of plotUnit, a sample (one plot
+    ### per sample) or a group of samples (see PLOT_UNITS; one facet per sample)
     ################################################
-    samples = PLOT_UNITS[plotUnit]
-    figure_settings = dict()
-    figure_settings["hideXaxisLabels"] = (
-        "theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +"
-    )
-    figure_settings["splicingStatusFilterString"] = ""
-    if splicing_status is not None:
-        if splicing_status == "spliced":
-            figure_settings["splicingStatusFilterString"] = (
-                "dat <- subset(dat, spliced==1)\n"
-            )
-        elif splicing_status == "unspliced":
-            figure_settings["splicingStatusFilterString"] = (
-                "dat <- subset(dat, spliced==0)\n"
-            )
-        elif splicing_status == "all":
-            figure_settings["splicingStatusFilterString"] = ""
-        else:
-            quit("Error. Invalid value for splicing_status in function multi_figures.")
-    if plotUnit in samples:
-        figure_settings["technameFilterString"] = (
-            "dat <- subset(dat, sample_name=='" + plotUnit + "')\n"
-        )
-        # a single facet needs no sample label
-        removeFacetLabels = """
-plotFacetXy <- parse(text =paste(plotFacetXy, " + theme(strip.text.x = element_blank(), strip.text.y = element_blank())"))
-plotFacetYx <- parse(text=paste(plotFacetYx, " + theme(strip.text.x = element_blank(), strip.text.y = element_blank())"))
-"""
-    else:
-        figure_settings["technameFilterString"] = (
-            "dat <- subset(dat, sample_name %in% c("
-            + ", ".join("'" + s + "'" for s in samples)
-            + "))\n"
-        )
-        removeFacetLabels = ""
-    figure_settings["substSeqTechString"] = ""
-    figure_settings["substSampleRepString"] = ""
-    figure_settings["capDesignFilterString"] = ""
-    figure_settings["sizeFracFilterString"] = ""
-    figure_settings["sampleRepFilterString"] = ""
-    figure_settings["graphDimensions"] = """
-
-horizCats <- length(unique(dat$sample_name))
-vertCats <- 1
-
-wXyPlot = (horizCats * 0.9) +1.7
-hXyPlot = (vertCats * 0.6) + 1.7
-
-geom_textSize=1.4
-themeSize = (14/5) * geom_textSize
-# https://stackoverflow.com/questions/25061822/ggplot-geom-text-font-size-control/25062509
-lineSize=geom_textSize/8
-minorLineSize=lineSize/2
-
-"""
-
-    figure_settings["facetPlotSetup"] = """
-plotFacetXy <- parse(text =paste(plotBase, "facet_grid( . ~ sample_name, scales='free_y')"))
-plotFacetYx <- parse(text=paste(plotBase, "facet_grid( sample_name ~ ., scales='free_y')"))
-
-{}
-
-pXy <- eval(plotFacetXy)
-pYx <- eval(plotFacetYx)
-
-legend <- get_legend(pXy)
-
-pXyNoLegend <- pXy + theme(legend.position='none')
-pYxNoLegend <- pYx + theme(legend.position='none')
-
-pdf(NULL)
-
-legendOnly <- grid.arrange(legend)
-pXyGrob <- as.grob(pXy)
-pYxGrob <- as.grob(pYx)
-pXyNoLegendGrob <- as.grob(pXyNoLegend)
-pYxNoLegendGrob <- as.grob(pYxNoLegend)
+    return PLOT_UNITS[plotUnit]
 
 
-hLegendOnly <- convertUnit(sum(legend$heights), 'in', valueOnly=TRUE)
-wLegendOnly <- convertUnit(sum(legend$widths), 'in', valueOnly=TRUE)
-
-
-hYxPlot <- wXyPlot
-wYxPlot <- hXyPlot
-
-hXyNoLegendPlot<- hXyPlot
-wXyNoLegendPlot<- wXyPlot - wLegendOnly
-
-hYxNoLegendPlot<- hYxPlot
-wYxNoLegendPlot<- wYxPlot - wLegendOnly
-""".format(removeFacetLabels)
-    return figure_settings
+def isSingleSamplePlot(plotUnit):
+    ################################################
+    ### "TRUE" if plotUnit is a sample (its facet label is then hidden), else "FALSE";
+    ### passed to the R plot scripts
+    ################################################
+    return "TRUE" if plotUnit in PLOT_UNITS[plotUnit] else "FALSE"
 
 
 def isBamInput(sample):

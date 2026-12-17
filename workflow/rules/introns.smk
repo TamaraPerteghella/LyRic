@@ -113,50 +113,9 @@ rule plotCompareClsGencodeSJsStats:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.plotUnit),
+        samples=lambda wildcards: plotUnitSamples(wildcards.plotUnit),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.plotUnit),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-
-library(cowplot)
-library(plyr)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-library(data.table)
-
-dat <- read.table('{input}', header=T, as.is=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-dat$category<-factor(dat$category, ordered=TRUE, levels=rev(c('common', 'novel')))
-
-plotBase <- "p <- ggplot(dat[order(dat$category), ], aes(x=1, y=count, fill=category)) +
-geom_bar(stat='identity') +
-scale_fill_manual (values=c(annOnly='#7D96A2',common='#83A458', novel='#B8CF7E'), labels=c(annOnly='Only in GENCODE', common='In sample+GENCODE', novel='Only in sample')) +
-ylab('# Splice Junctions')+
-geom_text(position = 'stack', size=geom_textSize, aes(y = count, label = paste(sep='',percent(round(percent, digits=2)),' / ','(',comma(count),')'), hjust = 0.5, vjust = 1))+
-{params.filterDat[hideXaxisLabels]}
-{GGPLOT_PUB_QUALITY} +
-theme(axis.ticks.x = element_blank(), axis.text.x = element_blank()) +
-"
-
-{params.filterDat[facetPlotSetup]}
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotCompareClsGencodeSJsStats.R {input} {params.singleSample} {output} {params.samples}
         """

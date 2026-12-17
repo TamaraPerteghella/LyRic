@@ -71,16 +71,7 @@ echo -e "sample_name\tlength" |gzip > {TMPDIR}/$uuidTmpOut.gz
 
 zcat {input} | fastq2tsv.pl | perl -F"\t" -slane '$F[0]=~s/^(\S+).*/$1/; print join("\t", @F)' | awk -v s={wildcards.sample} '{{print s,length($2)}}' OFS="\t" | gzip >> {TMPDIR}/$uuidTmpOut.gz
 
-cat << R_SCRIPT | R --slave
-library(data.table)
-library(tidyverse)
-dat<-fread('{TMPDIR}/$uuidTmpOut.gz', header=T, sep='\t')
-dat %>%
- group_by(sample_name) %>%
- summarise(n=n(), median=median(length), mean=mean(length), max=max(length)) -> datSumm
-
-write_tsv(datSumm, '{TMPDIR}/$uuidTmpOut.1')
-R_SCRIPT
+Rscript {RSCRIPTS}/getReadLengthSummary.R {TMPDIR}/$uuidTmpOut.gz {TMPDIR}/$uuidTmpOut.1
 
 mv {TMPDIR}/$uuidTmpOut.gz {output.reads}
 mv {TMPDIR}/$uuidTmpOut.1 {output.summ}
@@ -118,59 +109,9 @@ rule plotReadLength:
     conda:
         "../envs/R_env.yml"
     params:
-        filterDat=lambda wildcards: multi_figures(wildcards.sample),
+        samples=lambda wildcards: plotUnitSamples(wildcards.sample),
+        singleSample=lambda wildcards: isSingleSamplePlot(wildcards.sample),
     shell:
         r"""
-cat << 'R_SCRIPT' | R --slave
-library(ggplot2)
-library(cowplot)
-library(scales)
-library(gridExtra)
-library(grid)
-library(ggplotify)
-library(dplyr)
-library(data.table)
-dat<-fread('{input}', header=T, sep='\t')
-{params.filterDat[technameFilterString]}
-{params.filterDat[capDesignFilterString]}
-
-{params.filterDat[sizeFracFilterString]}
-{params.filterDat[sampleRepFilterString]}
-{params.filterDat[substSeqTechString]}
-{params.filterDat[substSampleRepString]}
-{params.filterDat[graphDimensions]}
-
-wXyPlot = wXyPlot * 1.2
-
-dat %>%
-group_by(sample_name) %>%
-summarise(n=n(), med=median(length)) -> datSumm
-
-
-summaryStats = transform(datSumm, LabelN = paste0('N= ', comma(n)), LabelM = paste0( 'Median= ', comma(med)))
-
-plotBase <- "p <- ggplot(dat, aes(x=length)) +
-geom_histogram(aes(y=..density..,fill=sample_name), binwidth=100) +
-geom_vline(data = summaryStats, aes(xintercept=med), color='#ff0055', linetype='solid', size=lineSize) +
-scale_fill_manual(values=c('#b3b3b3'), name=NULL, labels=NULL) +
-geom_text(data = summaryStats, aes(label = LabelN, x = Inf, y = Inf), hjust=1, vjust=1,     size=geom_textSize, fontface = 'bold') +
-geom_text(data = summaryStats, aes(label = LabelM, x = med, y = Inf), hjust=-0.1, vjust=2.5,  size=geom_textSize, fontface = 'bold', color='#ff0055') +
-coord_cartesian(xlim=c(0, 3500)) +
-scale_y_continuous(labels=scientific)+
-scale_x_continuous(labels=comma, name='Read length (nts)')+
-{GGPLOT_PUB_QUALITY} + theme(axis.text.x = element_text(angle = 45, hjust = 1)) + "
-
-{params.filterDat[facetPlotSetup]}
-
-wYxPlot = wYxPlot * 1.2
-wYxNoLegendPlot<- wYxPlot - wLegendOnly
-
-save_plot('{output[0]}', legendOnly, base_width=wLegendOnly, base_height=hLegendOnly)
-save_plot('{output[1]}', pXy, base_width=wXyPlot, base_height=hXyPlot)
-
-save_plot('{output[2]}', pXyNoLegend, base_width=wXyNoLegendPlot, base_height=hXyNoLegendPlot)
-save_plot('{output[3]}', pYx, base_width=wYxPlot, base_height=hYxPlot)
-
-save_plot('{output[4]}', pYxNoLegend, base_width=wYxNoLegendPlot, base_height=hYxNoLegendPlot)
-R_SCRIPT
+Rscript {RSCRIPTS}/plotReadLength.R {input} {params.singleSample} {output} {params.samples}
     """

@@ -31,8 +31,8 @@ shell.prefix('set -euo pipefail; export PATH="{workflow.basedir}/scripts/:$PATH"
 include: "rules/commons.smk"
 
 
-# consistent ggplot2 theme across R plots:
-GGPLOT_PUB_QUALITY = "theme(axis.text= element_text(size=themeSize*1.8), axis.ticks = element_line(size=lineSize), axis.line = element_line(colour = '#595959', size=lineSize), axis.title=element_text(size = themeSize*2), panel.grid.major = element_line(colour='#d9d9d9', size=lineSize),panel.grid.minor = element_line(colour='#e6e6e6', size=minorLineSize),panel.border = element_blank(),panel.background = element_blank(), strip.background = element_rect(colour='#737373',fill='white'), legend.key.size=unit(0.5,'line'), legend.title=element_text(size=themeSize*1.2), legend.text=element_text(size=themeSize), strip.text = element_text(size = themeSize))"
+# R scripts (statistics and plots):
+RSCRIPTS = os.path.join(workflow.basedir, "scripts", "R")
 
 # list of stat plot formats to generate (currently only one format at a time is supported):
 plotFormat = [
@@ -41,15 +41,9 @@ plotFormat = [
 # color sizeFracs:
 sizeFrac_Rpalette = "c('0+'='#b3b3b3', '0-1' ='#f765ac','1+' ='#b370f9')"
 
-# generic long color palette for R:
-long_Rpalette = "c('#8dd3c7','#ffffb3','#80ff80','#ff4dff','#bebada','#fb8072','#80b1d3','#fdb462','#b3de69','#fccde5','#d9d9d9','#bc80bd','#ccebc5','#ffed6f','#c4ff4d','#ff66a3')"
-
 # color palette for seqPlatform's and libraryPrep's
 sampleAnnot_Rpalette = "list(seqPlatform = c(ONT = '#8dd3c7', pacBioSI = '#ffffb3', pacBioSII = '#5d513a'), libraryPrep = c(CapTrap = '#ff4dff', SMARTer = '#bebada', SmartSeq2 ='#751aff', Teloprime = '#fb8072', directRNA = '#80b1d3', 'Rt' = '#8c8c8c', PcrOnt='#3333ff', R2C2='#ff9900', IsoSeq='#800080'))"
 
-# color palette for gencode biotypes
-simpleBiotypes_Rpalette = "c('lncRNA' = '#66ccff',  'nonExonic' = '#6666ff',  'protein_coding' = '#ff8c66', miRNA = '#808000', 'misc_RNA' = '#99ff99','pseudogene' = '#d98cb3', 'rRNA' = '#d9d9d9', 'ERCC' = '#8dd3c7', 'SIRV' = '#399384')"
-simpleBiotypes_Rpalette_woSpikeins = "c('lncRNA' = '#66ccff',  'nonExonic' = '#6666ff',  'protein_coding' = '#ff8c66', miRNA = '#808000', 'misc_RNA' = '#99ff99','pseudogene' = '#d98cb3', 'rRNA' = '#d9d9d9')"
 
 
 # fail early, with a clear message, on missing mandatory config keys:
