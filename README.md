@@ -9,7 +9,7 @@ LyRic is a versatile automated transcriptome annotation and analysis workflow wr
 
 (Note that features 2, 3 and 4 can be easily switched on and off).
 
-LyRic is platform-agnostic, *i.e.* it can deal with FASTQ data coming from both the ONT and PacBio platforms.
+LyRic is platform-agnostic, *i.e.* it can deal with FASTQ data coming from both the ONT and PacBio platforms, or with reads already mapped (BAM).
 
 **Full LyRic documentation is [here](https://guigolab.github.io/LyRic/documentation.html).**
 

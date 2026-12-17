@@ -1,6 +1,26 @@
-rule basicFASTQqc:
+# samples given as BAM: extract reads (one record per read) for the read-level checks and stats
+rule bamToFastq:
     input:
         lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
+    output:
+        temp("output/fastqs/fromBam/{sample}.fastq.gz"),
+    conda:
+        "../envs/xtools_env.yml"
+    shell:
+        r"""
+uuid=$(uuidgen)
+# sequences and qualities are required downstream (polyA tails, splice junction quality)
+count=$(samtools view -F 256 -F 2048 {input} | awk -F"\t" '$10=="*" || $11=="*"' | wc -l)
+if [ $count -gt 0 ]; then echoerr "ERROR: $count reads without sequence or base qualities in {input}"; exit 1; fi
+
+samtools fastq -n -F 0x900 {input} | gzip > {TMPDIR}/$uuid
+mv {TMPDIR}/$uuid {output}
+        """
+
+
+rule basicFASTQqc:
+    input:
+        getReadsFastq,
     output:
         "output/fastqs/" + "qc/{sample}.dupl.txt",
     shell:
@@ -36,7 +56,7 @@ mv {TMPDIR}/$uuid {output}
 # get read lengths for all FASTQ files:
 rule getReadLengthSummary:
     input:
-        lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
+        getReadsFastq,
     output:
         reads="output/statsFiles/"
         + "tmp/{sample}.readlength.tsv.gz",

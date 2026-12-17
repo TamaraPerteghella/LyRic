@@ -7,7 +7,7 @@
 
 (Note that features 2, 3 and 4 can be easily switched on and off).
 
-LyRic is platform-agnostic, _i.e._ it can deal with FASTQ data coming from both the ONT and PacBio platforms.
+LyRic is platform-agnostic, _i.e._ it can deal with FASTQ data coming from both the ONT and PacBio platforms, or with reads already mapped (BAM).
 
 # Table of Contents
 
@@ -46,7 +46,7 @@ Please refer to Snakemake's [documentation](https://snakemake.readthedocs.io/en/
 
 # Input
 
-The sample annotation file (config variable `SAMPLE_ANNOT`) is the only list of samples LyRic uses. FASTQ file names are never parsed: every sample-specific property (FASTQ path, genome, sequencing technology, ...) is read from that file.
+The sample annotation file (config variable `SAMPLE_ANNOT`) is the only list of samples LyRic uses. Input file names are never parsed, except for the `.bam` extension (see [below](#lr-bam-files)): every sample-specific property (FASTQ/BAM path, genome, sequencing technology, ...) is read from that file.
 
 ## Mandatory input
 
@@ -54,13 +54,13 @@ The sample annotation file (config variable `SAMPLE_ANNOT`) is the only list of 
 
 **_NOTE_**: **Never, [EVER](https://www.nature.com/articles/d41586-021-02211-4) use Excel /LibreOffice or the like to edit this file!!!** Here's a [good TSV editor](https://edit-csv.net/), also available as a [VSCode](https://code.visualstudio.com/) [extension](https://github.com/janisdd/vscode-edit-csv).
 
-Tab-separated file with a header line and one row per sample (_i.e._ per LR FASTQ file). Its path is controlled by config variable `SAMPLE_ANNOT`. The file used for the test data, [`config/sample_annotations.tsv`](../config/sample_annotations.tsv), is a working example.
+Tab-separated file with a header line and one row per sample (_i.e._ per LR FASTQ or BAM file). Its path is controlled by config variable `SAMPLE_ANNOT`. The file used for the test data, [`config/sample_annotations.tsv`](../config/sample_annotations.tsv), is a working example.
 
 Mandatory columns:
 
 - **`absolute_path`** (string):
 
-  absolute path to the LR FASTQ file (gzipped) of the sample. The file name itself is free.
+  absolute path to the LR FASTQ file (gzipped) of the sample, or to its BAM file if the reads are already mapped. A file name ending in `.bam` is read as BAM, anything else as FASTQ; the file name itself is otherwise free. FASTQ and BAM samples can be mixed.
 
 - **`sample_name`** (string):
 
@@ -72,7 +72,7 @@ Mandatory columns:
 
 - **`tech`** (string):
 
-  sequencing technology, one of `ONT`, `pacBioSI`, `pacBioSII` (case-insensitive). Sets the minimap2 preset (`splice` for ONT, `splice:hq` for PacBio).
+  sequencing technology, one of `ONT`, `pacBioSI`, `pacBioSII` (case-insensitive). Sets the minimap2 preset (`splice` for ONT, `splice:hq` for PacBio); mandatory but not used for mapping if the sample is given as BAM.
 
 - **`filter_SJ_Qscore`** (integer):
 
@@ -98,11 +98,11 @@ Optional columns:
 
 - any other column (_e.g._ `cellLine`, `libraryPrep`): free sample metadata. These columns can be used to group samples (config variables `sampleRepGroupBy`, see [below](#tms-merged-across-replicates), and `plotGroupBy`, see [below](#summary-statistics-plots)) and are shown in the HTML summary stats table. [`config/sample_annotations_original_coding.tsv`](../config/sample_annotations_original_coding.tsv) is the test sample annotation file with four such columns added (`techname`, `capDesign`, `sizeFrac`, `sampleRep`), holding the fields formerly encoded in LyRic's FASTQ file names (`<techname>_<capDesign>_<sizeFrac>_<sampleRep>`).
 
-LyRic stops with an explicit error if a mandatory column is missing, a `sample_name` is duplicated or invalid, a FASTQ file does not exist, or a `tech` value is unknown.
+LyRic stops with an explicit error if a mandatory column is missing, a `sample_name` is duplicated or invalid, a FASTQ/BAM file does not exist, or a `tech` value is unknown.
 
 ### LR FASTQ files
 
-One gzipped FASTQ file per sample, at the path given in column `absolute_path` of the sample annotation file.
+One gzipped FASTQ file per sample, at the path given in column `absolute_path` of the sample annotation file. Not needed for samples given as BAM.
 
 Note that **poly(A) tails should not have been trimmed from the input reads**, contrary to _e.g._ [PacBio's "mainstream" recommendation](https://github.com/PacificBiosciences/IsoSeq_SA3nUP/wiki/Tutorial:-Installing-and-Running-Iso-Seq-3-using-Conda). Check out the **[pb_gen workflow](https://github.com/julienlag/pb_gen)** if you need to generate LyRic-compatible PacBio Sequel FASTQs from PacBio subread BAMs.
 
@@ -110,6 +110,20 @@ If input reads are not polyadenylated, results will be biased in the following w
 
 1.  Mono-exonic transcripts will be heavily under-represented. That's because almost no mono-exonic read will make it into the HCGM set (see [glossary entry](#hcgm)).
 2.  Transcript 3' end completeness statistics will be substantially under-estimated.
+
+### LR BAM files
+
+Samples whose `absolute_path` ends in `.bam` skip the minimap2 step (rule `longReadMapping`) and enter the workflow at rule `filterBam`, which filters, sorts and indexes the alignments (see [Secondary and supplementary alignments](#secondary-and-supplementary-alignments)). The input BAM is never modified, and needs neither sorting nor indexing.
+
+Requirements:
+
+- reads must be mapped with a **splice-aware** aligner to the sequences of the sample's `genome`. LyRic stops with an error if a sequence of the BAM header is absent from the genome FASTA file or has a different length. The order of the sequences is free.
+- read sequences and base qualities must be present (LyRic stops with an error otherwise), and the poly(A) tails must be kept as soft-clipped sequence: they are used to detect polyadenylated reads (see [above](#lr-fastq-files)).
+- each read ID must have only one primary (or unmapped) record.
+
+To reproduce LyRic's own mapping: `minimap2 --MD -x <splice|splice:hq> -L -a <genome> <reads>`.
+
+Read-level statistics (number of reads, read lengths, % mapped reads) are computed on the reads present in the BAM. If unmapped reads were removed from it, **% mapped reads is 100%** and these statistics only describe mapped reads.
 
 ### Genome sequences
 
@@ -267,6 +281,14 @@ The following config variables are user-customizable. These can be set either vi
 All files output by LyRic are written under '`./output/`' in the working directory. LyRic will generate various types of output files, listed below.
 
 The production of each output type can be turned on and off using config variables, namely '`produceStatPlots`', `produceHtmlStatsTable`' and `produceTrackHub`'. If all these are set to `False`, the workflow will only produce transcriptome GTF files (which cannot be switched off).
+
+## Secondary and supplementary alignments
+
+(Output directory: `output/mappings/longReadMapping/secondary/`)
+
+Only primary alignments are used by LyRic: secondary, unmapped and supplementary alignments (SAM flags 256, 4 and 2048) are always removed after mapping (rule `filterBam`), for samples given as FASTQ or BAM. Read IDs are used as transcript IDs downstream, so several alignments of a read would be joined into one chimeric transcript.
+
+The secondary and supplementary alignments are stored in `<sample_name>.bam` (sorted and indexed), for reference only: no other step reads this file. The primary alignment of the same reads is kept in the main BAM, `output/mappings/longReadMapping/<sample_name>.bam`. Unmapped reads are discarded.
 
 ## Transcriptome GTF files
 

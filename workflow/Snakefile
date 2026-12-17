@@ -139,7 +139,8 @@ else:
 ##########################################################################
 ### Samples: the sample sheet (config['SAMPLE_ANNOT']) is the only input.
 ### One row per sample; sample_name is the sample ID used in all output
-### file names. FASTQ file names are never parsed.
+### file names. Input file names are never parsed, except for their
+### extension: ".bam" means already mapped reads, anything else is FASTQ.
 ##########################################################################
 sampleAnnot = pd.read_table(config["SAMPLE_ANNOT"], header=0, sep="\t")
 
@@ -176,9 +177,9 @@ if invalid:
         "Invalid sample_name(s) (no '.', '/' or whitespace allowed): "
         + ", ".join(invalid)
     )
-missingFastqs = [p for p in sampleAnnot["absolute_path"] if not os.path.isfile(p)]
-if missingFastqs:
-    raise WorkflowError("FASTQ file(s) not found: " + ", ".join(missingFastqs))
+missingInputs = [p for p in sampleAnnot["absolute_path"] if not os.path.isfile(p)]
+if missingInputs:
+    raise WorkflowError("FASTQ/BAM file(s) not found: " + ", ".join(missingInputs))
 
 # optional columns:
 if "use_matched_HiSeq" not in sampleAnnot:
@@ -358,6 +359,11 @@ fastq_qc = (
         "output/fastqs/" + "qc/{sample}.dupl.txt",
         sample=SAMPLES,
     ),
+)
+# secondary/supplementary alignments, stored apart and not used downstream
+secondary_bams = expand(
+    "output/mappings/longReadMapping/secondary/{sample}.bam",
+    sample=SAMPLES,
 )
 lr_mapping_dupl = (
     expand(
@@ -579,7 +585,7 @@ track_hub_db = expand("output/trackHub/" + "{genome}/trackDb.txt", genome=GENOME
 ### Prepare inputs for main rule ###
 ####################################
 inputs = []
-DEFAULT_INPUTS = [gff, grouped_gff, grouped_read_to_tm]
+DEFAULT_INPUTS = [gff, grouped_gff, grouped_read_to_tm, secondary_bams]
 
 for i in DEFAULT_INPUTS:
     inputs.append(i)

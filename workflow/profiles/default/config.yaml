@@ -12,10 +12,11 @@ default-resources:
 # threads passed to the tools (never more than --cores)
 set-threads:
   longReadMapping: 2
+  filterBam: 2
   bamqc: 2
   makeStarIndex: 3
   hiSeqReadMapping: 12
-# mem_mb is a hard limit only for samtools sort (longReadMapping: 75%, hiSeqReadMapping: 25%) and Java (bamqc: 75%).
+# mem_mb is a hard limit only for samtools sort (filterBam: 75%, hiSeqReadMapping: 25%) and Java (bamqc: 75%).
 # For anything else (e.g. minimap2, STAR) it is what the job is expected to need, used for scheduling.
 set-resources:
   sortIndexGenome:
@@ -25,6 +26,9 @@ set-resources:
   longReadMapping:
     cpus_per_task: 2 # keep equal to its threads above
     mem_mb: 5000
+  filterBam:
+    cpus_per_task: 2 # keep equal to its threads above
+    mem_mb: 4000
   bamqc:
     mem_mb: 2000
   getNtCoverageByGenomePartition:

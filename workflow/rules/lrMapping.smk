@@ -13,30 +13,85 @@ rule longReadMapping:
             sampleAnnotDict[wildcards.sample]["tech"].lower()
         ],
     output:
-        bam="output/mappings/longReadMapping/{sample}.bam",
-        bai="output/mappings/longReadMapping/{sample}.bam.bai",
+        temp("output/mappings/longReadMapping/unfiltered/{sample}.bam"),
     conda:
         "../envs/minimap2_env.yml"
     shell:
         """
-uuid=$(uuidgen)
 uuidTmpOut=$(uuidgen)
 
 echoerr "Mapping"
 
-minimap2 --MD -x {params.minimap_preset} -t {threads} --secondary=no -L -a {input.genome} {input.reads} > {TMPDIR}/$uuid
+minimap2 --MD -x {params.minimap_preset} -t {threads} -L -a {input.genome} {input.reads} | samtools view -b - > {TMPDIR}/$uuidTmpOut
 echoerr "Mapping done"
+mv {TMPDIR}/$uuidTmpOut {output}
+        """
+
+
+# entry point of samples given as BAM, and next step after longReadMapping for the others
+rule filterBam:
+    input:
+        bam=getUnfilteredBam,
+        genome=lambda wildcards: config["GENOMESDIR"]
+        + sampleAnnotDict[wildcards.sample]["genome"]
+        + ".sorted.genome",
+        qc="output/fastqs/"
+        + "qc/{sample}.dupl.txt",
+    threads: 2
+    output:
+        bam="output/mappings/longReadMapping/{sample}.bam",
+        bai="output/mappings/longReadMapping/{sample}.bam.bai",
+        # secondary and supplementary alignments: stored, not used downstream
+        secondaryBam="output/mappings/longReadMapping/secondary/{sample}.bam",
+        secondaryBai="output/mappings/longReadMapping/secondary/{sample}.bam.bai",
+    conda:
+        "../envs/minimap2_env.yml"
+    shell:
+        r"""
+uuid=$(uuidgen)
+uuidTmpOut=$(uuidgen)
+
+# put sequences in the same order as in the genome file (required by bedtools -sorted),
+# and check that reads were mapped to that genome
+samtools view -H {input.bam} > {TMPDIR}/$uuid.header
+awk 'BEGIN{{FS="\t"}}
+NR==FNR{{name[++n]=$1; size[$1]=$2; next}}
+$1=="@HD"{{print; next}}
+$1=="@SQ"{{
+    sn=""; ln=""
+    for(i=2; i<=NF; i++){{if($i ~ /^SN:/) sn=substr($i,4); if($i ~ /^LN:/) ln=substr($i,4)}}
+    if(!(sn in size) || size[sn]!=ln){{print "ERROR: sequence "sn" (length "ln") of the BAM header is not in {input.genome}" > "/dev/stderr"; bad=1}}
+    sq[sn]=$0; next
+}}
+{{other[++m]=$0}}
+END{{
+    if(bad) exit 1
+    for(i=1; i<=n; i++) if(name[i] in sq) print sq[name[i]]
+    for(i=1; i<=m; i++) print other[i]
+}}' {input.genome} {TMPDIR}/$uuid.header > {TMPDIR}/$uuid.sam
+
+cp {TMPDIR}/$uuid.sam {TMPDIR}/$uuid.secondary.sam
+
 echoerr "Creating/sorting BAM"
-samtools view -H {TMPDIR}/$uuid > {TMPDIR}/$uuid.2
-samtools view -F 256 -F4 -F 2048 {TMPDIR}/$uuid >> {TMPDIR}/$uuid.2
+# keep primary alignments only: remove secondary, unmapped and supplementary alignments
+samtools view -F 256 -F4 -F 2048 {input.bam} >> {TMPDIR}/$uuid.sam
+# secondary, then supplementary (non-secondary) alignments
+samtools view -f 256 {input.bam} >> {TMPDIR}/$uuid.secondary.sam
+samtools view -f 2048 -F 256 {input.bam} >> {TMPDIR}/$uuid.secondary.sam
+
 # -m is per thread: share 75% of the job's memory between threads, the rest is for overhead
-cat {TMPDIR}/$uuid.2 | samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
+cat {TMPDIR}/$uuid.sam | samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
+cat {TMPDIR}/$uuid.secondary.sam | samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut.secondary
+rm {TMPDIR}/$uuid.sam {TMPDIR}/$uuid.secondary.sam {TMPDIR}/$uuid.header
 echoerr "Done creating/sorting BAM"
 #sleep 200s
 samtools index {TMPDIR}/$uuidTmpOut
+samtools index {TMPDIR}/$uuidTmpOut.secondary
 
 mv {TMPDIR}/$uuidTmpOut {output.bam}
 mv {TMPDIR}/$uuidTmpOut.bai {output.bai}
+mv {TMPDIR}/$uuidTmpOut.secondary {output.secondaryBam}
+mv {TMPDIR}/$uuidTmpOut.secondary.bai {output.secondaryBai}
         """
 
 
@@ -191,7 +246,7 @@ R_SCRIPT
 rule getMappingStats:
     input:
         bams="output/mappings/longReadMapping/{sample}.bam",
-        fastqs=lambda wildcards: sampleAnnotDict[wildcards.sample]["absolute_path"],
+        fastqs=getReadsFastq,
     output:
         basic="output/statsFiles/"
         + "tmp/{sample}.mapping.stats.tsv",

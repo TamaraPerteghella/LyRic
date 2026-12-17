@@ -111,6 +111,30 @@ wYxNoLegendPlot<- wYxPlot - wLegendOnly
     return figure_settings
 
 
+def isBamInput(sample):
+    return sampleAnnotDict[sample]["absolute_path"].endswith(".bam")
+
+
+def getReadsFastq(wildcards):
+    ################################################
+    ### FASTQ of a sample: the input file itself, or
+    ### the reads extracted from it if it is a BAM
+    ################################################
+    if isBamInput(wildcards.sample):
+        return "output/fastqs/fromBam/" + wildcards.sample + ".fastq.gz"
+    return sampleAnnotDict[wildcards.sample]["absolute_path"]
+
+
+def getUnfilteredBam(wildcards):
+    ################################################
+    ### read alignments of a sample: the input file
+    ### itself if it is a BAM, or minimap2's output
+    ################################################
+    if isBamInput(wildcards.sample):
+        return sampleAnnotDict[wildcards.sample]["absolute_path"]
+    return "output/mappings/longReadMapping/unfiltered/" + wildcards.sample + ".bam"
+
+
 def getMergedSampleReps(wildcards):
     #######################################################################
     ### return list of input files to merge into grouped samples
