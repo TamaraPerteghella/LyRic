@@ -1,0 +1,69 @@
+# LyRic full config: every required and optional parameter.
+# Parameters whose input files are not in the test data are commented out.
+# Details: docs/documentation.md, "Config variables".
+
+########################################################################
+# Required
+########################################################################
+# sample sheet (one row per long-read FASTQ/BAM file)
+SAMPLE_ANNOT: resources/test-data/sample_annotations.tsv
+# directory holding <genome>.fa.gz for each value of the sample sheet's 'genome' column
+GENOMESDIR: resources/test-data/fasta/
+# short project identifier, used in TM locus IDs, track hub labels and job names
+PROJECT_NAME: Lyric-testRestricted
+# tmerge: minimum number(s) of reads supporting a TM (one output set per value)
+minimumTmergeReadSupport:
+  - "2"
+# tmerge: max. terminal exon overhang (nt) allowed into another read's intron
+exonOverhangTolerance: "8"
+# tmerge: tolerated 5'/3' end difference (nt) for two reads to count as identical
+# when computing read support; default: exonOverhangTolerance
+tmergeEndFuzz: "8"
+
+########################################################################
+# Annotation files, per genome (keys = values of the 'genome' column)
+########################################################################
+# gene annotation (GTF); needed for plots, HTML table and track hub
+genomeToAnnotGtf:
+  hg38_chr12: resources/test-data/input/gencode.v47.primary_assembly.annotation.chr12_25Mto50M.gtf
+# CAGE peaks (BED), 5' end support; also enables the 'cagePolyASupported' TM sets
+genomeToCAGEpeaks:
+  hg38_chr12: resources/test-data/input/hg38_fair+new_CAGE_peaks_phase1and2.chr12_25Mto50M.bed
+# DNase hypersensitive sites (BED), 5' end support; plots and HTML table only
+genomeToDHSpeaks:
+  hg38_chr12: resources/test-data/input/ENCFF301VRH.hg38.sorted.chr12_25Mto50M.bed
+# directory holding <genome>.repeatMasker.bed; novel-loci QC in the HTML table
+# REPEATMASKER_DIR: path/to/repeatMasker/
+# SIRV spike-in information (TSV); enables SIRV comparisons
+# SIRVinfo: path/to/SIRVinfo.tsv
+
+########################################################################
+# Sample grouping (column names of the sample sheet)
+########################################################################
+# merge TMs across samples sharing these values (e.g. replicates)
+sampleRepGroupBy:
+  - tech
+  - cellLine
+# also plot together samples sharing these values (needs GROUP_PLOTS)
+GROUP_PLOTS: true
+plotGroupBy:
+  - tech
+
+########################################################################
+# Outputs and analyses (default: false)
+########################################################################
+produceStatPlots: true
+produceHtmlStatsTable: true
+produceTrackHub: true
+# capture target coverage stats; needs the 'capture_targets' sample sheet column
+CAPTURE: false
+# Illumina mapping/SJ stats; needs 'use_matched_HiSeq', 'hiseq_r1', 'hiseq_r2' columns filled
+USE_MATCHED_ILLUMINA: false
+
+########################################################################
+# UCSC track hub (only with produceTrackHub: true)
+########################################################################
+# URL where output/trackHub/ will be served (required with produceTrackHub)
+TRACK_HUB_BASE_URL: https://example.org/lyric/trackHub/
+PROJECT_LONG_NAME: LyRic samples on the testRestricted hg38
+PROJECT_CONTACT_EMAIL: contact@example.org

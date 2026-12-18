@@ -59,7 +59,6 @@ STAR \
 --outSAMstrandField intronMotif \
 --outSAMattributes NH HI NM MD AS nM XS \
 | samtools view -b -u -S - | samtools sort -T {TMPDIR}    -@ {threads}   -m $(( {resources.mem_mb} / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
-sleep 200s
 samtools index {TMPDIR}/$uuidTmpOut
 echoerr "Mapping done"
 mv {TMPDIR}/$uuidTmpOut {output}

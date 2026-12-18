@@ -3,16 +3,14 @@ GENOMESDIR: resources/test-data/fasta/
 produceStatPlots: true
 produceTrackHub: false
 produceHtmlStatsTable: false
-SAMPLE_ANNOT: config/sample_annotations.tsv
+SAMPLE_ANNOT: resources/test-data/sample_annotations.tsv
 sampleRepGroupBy:
   - tech
   - cellLine
 USE_MATCHED_ILLUMINA: false
 GROUP_PLOTS: false
 plotGroupBy:
-  - techname
-  - capDesign
-  - sizeFrac
+  - tech
 PROJECT_NAME: Lyric-testRestricted
 genomeToCAGEpeaks:
   hg38_chr12: resources/test-data/input/hg38_fair+new_CAGE_peaks_phase1and2.chr12_25Mto50M.bed

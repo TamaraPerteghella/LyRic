@@ -45,10 +45,8 @@ rule strandGffs:
         "output/mappings/strandGffs/{sample}.stranded.gff.gz",
     shell:
         """
-uuid=$(uuidgen)
 uuidTmpOut=$(uuidgen)
-zcat {input.gff} > {TMPDIR}/$uuid.in.gff
-get_right_transcript_strand.pl {TMPDIR}/$uuid.in.gff {input.strandInfo} | fgrep -v ERCC- | sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip> {TMPDIR}/$uuidTmpOut
+zcat {input.gff} | get_right_transcript_strand.pl - {input.strandInfo} | fgrep -v ERCC- | sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip> {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
 
         """
@@ -93,8 +91,7 @@ uuid=$(uuidgen)
 totalReads=$(cat {input.strandedBed} | wc -l)
 
 
-cat {input.strandedBed} | findIntraPriming --genomeFa {input.genome} --downSeqLength 20 - > {TMPDIR}/$uuid.bed
-cat {TMPDIR}/$uuid.bed | awk '$5>0.6'|cut -f4 | sort|uniq > {TMPDIR}/$uuid
+cat {input.strandedBed} | findIntraPriming --genomeFa {input.genome} --downSeqLength 20 - | awk '$5>0.6'|cut -f4 | sort|uniq > {TMPDIR}/$uuid
 mv {TMPDIR}/$uuid {output.list}
 intraPrimed=$(cat {output.list} | wc -l)
 let nonIntraPrimed=$totalReads-$intraPrimed || true
@@ -185,8 +182,7 @@ comm -1 -2 {TMPDIR}/$uuid.HQintrons.reads.list {TMPDIR}/$uuid.reads.hcSJs.list.t
 filterById keep {TMPDIR}/$uuid.reads.hcSJs.list '"' 4 {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.gtag.gff
 wc -l {TMPDIR}/$uuid.gtag.gff
 cat {TMPDIR}/$uuid.str.gff | extractGffAttributeValue.pl transcript_id | sort -T {TMPDIR} |uniq -u > {TMPDIR}/$uuid.tmp
-filterById keep {TMPDIR}/$uuid.tmp '"' 4 {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.tmp2
-cat {TMPDIR}/$uuid.tmp2     > {TMPDIR}/$uuid.monoPolyA.gff
+filterById keep {TMPDIR}/$uuid.tmp '"' 4 {TMPDIR}/$uuid.str.gff > {TMPDIR}/$uuid.monoPolyA.gff
  echo $?
 cat {TMPDIR}/$uuid.gtag.gff {TMPDIR}/$uuid.monoPolyA.gff | filterById exclude {input.intraPriming} '"' 4 | sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  |gzip> {TMPDIR}/$uuidTmpOutG
 mv {TMPDIR}/$uuidTmpOutG {output.gff}
@@ -347,7 +343,7 @@ rule mergedReads:
     shell:
         """
 uuidTmpOut=$(uuidgen)
-zcat {input} | tmerge --exonOverhangTolerance {ExonOverhangTolerance} --minReadSupport {wildcards.minReadSupport} --endFuzz {ExonOverhangTolerance} --tmPrefix {wildcards.sample}.NAM_ - |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  > {TMPDIR}/$uuidTmpOut
+zcat {input} | tmerge --exonOverhangTolerance {ExonOverhangTolerance} --minReadSupport {wildcards.minReadSupport} --endFuzz {TmergeEndFuzz} --tmPrefix {wildcards.sample}.NAM_ - |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n  > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -361,10 +357,7 @@ rule mergedUnfilteredSirvReads:
     shell:
         """
 uuidTmpOut=$(uuidgen)
-uuid=$(uuidgen)
-zcat {input} | awk '$1 ~ /SIRV/ || $1=="chrIS"' > {TMPDIR}/$uuid
-
-cat {TMPDIR}/$uuid| tmerge --exonOverhangTolerance {ExonOverhangTolerance} --minReadSupport {wildcards.minReadSupport} --endFuzz {ExonOverhangTolerance} --tmPrefix {wildcards.sample}.NAM_ - |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n | gzip > {TMPDIR}/$uuidTmpOut
+zcat {input} | awk '$1 ~ /SIRV/ || $1=="chrIS"' | tmerge --exonOverhangTolerance {ExonOverhangTolerance} --minReadSupport {wildcards.minReadSupport} --endFuzz {TmergeEndFuzz} --tmPrefix {wildcards.sample}.NAM_ - |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n | gzip > {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output}
         """
 
@@ -429,7 +422,7 @@ filesCount=$(cat {input.countFiles})
 #min read support is 1 (1 input file) or 2 (more than 1 input files):
 if [ $filesCount == 1 ]; then minRS=1; else minRS=2; fi;
 echo "Min Read Support: $minRS"
-cat {input.gff} | tmerge --minReadSupport $minRS --tmPrefix {wildcards.groupedSampleRepBasename}.NAM_ - |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n    > {TMPDIR}/$uuid.gff
+cat {input.gff} | tmerge --exonOverhangTolerance {ExonOverhangTolerance} --minReadSupport $minRS --endFuzz {TmergeEndFuzz} --tmPrefix {wildcards.groupedSampleRepBasename}.NAM_ - |sort -T {TMPDIR}  -k1,1 -k4,4n -k5,5n    > {TMPDIR}/$uuid.gff
 
 echo -e "read_id\ttranscript_id" > {TMPDIR}/$uuid.tsv
 

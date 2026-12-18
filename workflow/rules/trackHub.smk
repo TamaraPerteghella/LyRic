@@ -159,11 +159,7 @@ rule makeHiSeqBamOutputTracks:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-uuid=$(uuidgen)
-samtools view -H {input} > {TMPDIR}/$uuid
-samtools view {input} | grep -P "\tchr" | grep -v "chrIS" >> {TMPDIR}/$uuid
-samtools view -b {TMPDIR}/$uuid > {TMPDIR}/$uuidTmpOut
-sleep 200s
+{{ samtools view -H {input}; samtools view {input} | grep -P "\tchr" | grep -v "chrIS"; }} | samtools view -b - > {TMPDIR}/$uuidTmpOut
 samtools index {TMPDIR}/$uuidTmpOut
 
 mv {TMPDIR}/$uuidTmpOut {output.bam}
@@ -245,11 +241,7 @@ rule makeBamOutputTracks:
     shell:
         r"""
 uuidTmpOut=$(uuidgen)
-uuid=$(uuidgen)
-samtools view -H {input} > {TMPDIR}/$uuid
-samtools view {input} | grep -P "\tchr" | grep -v "chrIS" >> {TMPDIR}/$uuid
-samtools view -b {TMPDIR}/$uuid > {TMPDIR}/$uuidTmpOut
-sleep 200s
+{{ samtools view -H {input}; samtools view {input} | grep -P "\tchr" | grep -v "chrIS"; }} | samtools view -b - > {TMPDIR}/$uuidTmpOut
 samtools index {TMPDIR}/$uuidTmpOut
 mv {TMPDIR}/$uuidTmpOut {output.bam}
 mv {TMPDIR}/$uuidTmpOut.bai {output.bai}

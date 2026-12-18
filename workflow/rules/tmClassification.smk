@@ -440,8 +440,7 @@ rule getTmVsGencodeLengthStats:
         r"""
 uuid=$(uuidgen)
 file="$(dirname {input})/$(basename {input} .simple.tsv).tmap"
-tail -n+2 $file | awk '$3=="c" || $3=="="' | cut -f10,12 > {TMPDIR}/$uuid
-cat {TMPDIR}/$uuid | awk -v s={wildcards.sample} -v sp={wildcards.splicedStatus} '{{print s"\t"sp"\t"$0}}'  > {TMPDIR}/$uuid.TmpOut
+tail -n+2 $file | awk '$3=="c" || $3=="="' | cut -f10,12 | awk -v s={wildcards.sample} -v sp={wildcards.splicedStatus} '{{print s"\t"sp"\t"$0}}'  > {TMPDIR}/$uuid.TmpOut
 mv {TMPDIR}/$uuid.TmpOut {output}
         """
 
@@ -566,16 +565,12 @@ rule getNovelIntergenicLoci:
 uuid1=$(uuidgen)
 uuid2=$(uuidgen)
 uuid3=$(uuidgen)
-uuid4=$(uuidgen)
-uuid5=$(uuidgen)
 uuidTmpOut=$(uuidgen)
 cat {input.gencode} |awk '$3=="exon"' | extract_locus_coords.pl -| sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n  > {TMPDIR}/$uuid1
-zcat {input.tmergeGencode} | tgrep -F 'gene_ref_status "novel";' > {TMPDIR}/$uuid4
-cat {TMPDIR}/$uuid4 | extract_locus_coords.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n     > {TMPDIR}/$uuid2
+zcat {input.tmergeGencode} | tgrep -F 'gene_ref_status "novel";' | extract_locus_coords.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n     > {TMPDIR}/$uuid2
 
 
-bedtools intersect -v -a {TMPDIR}/$uuid2 -b {TMPDIR}/$uuid1 > {TMPDIR}/$uuid5
-cat {TMPDIR}/$uuid5 |awk '$1 !~ /ERCC/' |cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid3
+bedtools intersect -v -a {TMPDIR}/$uuid2 -b {TMPDIR}/$uuid1 |awk '$1 !~ /ERCC/' |cut -f4 | sort -T {TMPDIR} |uniq > {TMPDIR}/$uuid3
 zcat {input.tmergeGencode}| tgrep -F -w -f {TMPDIR}/$uuid3 - |gzip > {TMPDIR}/$uuidTmpOut
 zcat {TMPDIR}/$uuidTmpOut |  extract_locus_coords.pl - | sort -T {TMPDIR}  -k1,1 -k2,2n -k3,3n    > {TMPDIR}/$uuid2.bed
 mv {TMPDIR}/$uuidTmpOut {output.gtf}

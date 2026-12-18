@@ -54,13 +54,13 @@ The sample annotation file (config variable `SAMPLE_ANNOT`) is the only list of 
 
 **_NOTE_**: **Never, [EVER](https://www.nature.com/articles/d41586-021-02211-4) use Excel /LibreOffice or the like to edit this file!!!** Here's a [good TSV editor](https://edit-csv.net/), also available as a [VSCode](https://code.visualstudio.com/) [extension](https://github.com/janisdd/vscode-edit-csv).
 
-Tab-separated file with a header line and one row per sample (_i.e._ per LR FASTQ or BAM file). Its path is controlled by config variable `SAMPLE_ANNOT`. The file used for the test data, [`config/sample_annotations.tsv`](../config/sample_annotations.tsv), is a working example.
+Tab-separated file with a header line and one row per sample (_i.e._ per LR FASTQ or BAM file). Its path is controlled by config variable `SAMPLE_ANNOT`. The file used for the test data, [`resources/test-data/sample_annotations.tsv`](../resources/test-data/sample_annotations.tsv), is a working example.
 
 Mandatory columns:
 
 - **`absolute_path`** (string):
 
-  absolute path to the LR FASTQ file (gzipped) of the sample, or to its BAM file if the reads are already mapped. A file name ending in `.bam` is read as BAM, anything else as FASTQ; the file name itself is otherwise free. FASTQ and BAM samples can be mixed.
+  path to the LR FASTQ file (gzipped) of the sample (absolute, or relative to the directory Snakemake is run from), or to its BAM file if the reads are already mapped. A file name ending in `.bam` is read as BAM, anything else as FASTQ; the file name itself is otherwise free. FASTQ and BAM samples can be mixed.
 
 - **`sample_name`** (string):
 
@@ -96,7 +96,7 @@ Optional columns:
 
   the (sub-)project the sample belongs to. One interactive HTML summary stats table is produced per distinct value (see [below](#interactive-html-summary-stats-table)). Can be any string except '`ALL`'.
 
-- any other column (_e.g._ `cellLine`, `libraryPrep`): free sample metadata. These columns can be used to group samples (config variables `sampleRepGroupBy`, see [below](#tms-merged-across-replicates), and `plotGroupBy`, see [below](#summary-statistics-plots)) and are shown in the HTML summary stats table. [`config/sample_annotations_original_coding.tsv`](../config/sample_annotations_original_coding.tsv) is the test sample annotation file with four such columns added (`techname`, `capDesign`, `sizeFrac`, `sampleRep`), holding the fields formerly encoded in LyRic's FASTQ file names (`<techname>_<capDesign>_<sizeFrac>_<sampleRep>`).
+- any other column (_e.g._ `cellLine`, `libraryPrep`): free sample metadata. These columns can be used to group samples (config variables `sampleRepGroupBy`, see [below](#tms-merged-across-replicates), and `plotGroupBy`, see [below](#summary-statistics-plots)) and are shown in the HTML summary stats table.
 
 LyRic stops with an explicit error if a mandatory column is missing, a `sample_name` is duplicated or invalid, a FASTQ/BAM file does not exist, or a `tech` value is unknown.
 
@@ -174,7 +174,7 @@ The following config variables are user-customizable. These can be set either vi
 
 - **`exonOverhangTolerance`** (integer):
 
-  exon overhang tolerance used by tmerge when merging reads into TMs.
+  exon overhang tolerance used by tmerge when merging reads into TMs, per sample and across grouped samples (see [below](#tms-merged-across-replicates)).
 
 - **`GENOMESDIR`** (string):
 
@@ -191,10 +191,6 @@ The following config variables are user-customizable. These can be set either vi
 - **`SAMPLE_ANNOT`** (string):
 
   Path to the sample annotation file (see [corresponding section above](#sample-annotation-file) for format requirements)
-
-- **`sampleRepGroupBy`** (list/JSON array):
-
-  list of columns of the sample annotation file used to group samples, _e.g._ replicates of the same experiment. TMs are merged within each group (see [below](#tms-merged-across-replicates)). Columns absent from the sample annotation file are ignored (with a warning); an empty list, or a list of absent columns, means no grouping.
 
 ## Optional config variables
 
@@ -260,11 +256,19 @@ The following config variables are user-customizable. These can be set either vi
 
   Only used if config variable `produceHtmlStatsTable` is `True`.
 
+- **`sampleRepGroupBy`** (list/JSON array):
+
+  list of columns of the sample annotation file used to group samples, _e.g._ replicates of the same experiment. TMs are merged within each group (see [below](#tms-merged-across-replicates)). Columns absent from the sample annotation file are ignored (with a warning); if the variable is not set, or is an empty list, or lists only absent columns, no grouping is done.
+
 - **`SIRVinfo`** (string):
 
   path to TSV file containing SIRV information (see corresponding section [above](#sirv-information-file) for format requirements).
 
   If present (and if any of config variables `produceStatPlots` and `produceHtmlStatsTable` are `True`), comparisons between LyRic's transcriptome and SIRV annotations will be performed.
+
+- **`tmergeEndFuzz`** (integer, default: value of `exonOverhangTolerance`):
+
+  tolerated difference (in nt) between the 5' and 3' ends of two reads for them to be counted as the same read when tmerge computes read support (`minReadSupport`) and full-length supporters (`longest_FL_supporters` GFF attribute). Used for the per-sample and grouped-sample merges.
 
 - **`TRACK_HUB_BASE_URL`** (string):
 
@@ -308,13 +312,13 @@ One set of GTF files per sample, named after its `sample_name`:
 
 (Output directory: `output/mappings/mergedReads/groupedSampleReps/`)
 
-Samples-specific TMs can be further merged across samples according to config variable `sampleRepGroupBy`. Samples with identical values in all `sampleRepGroupBy` columns form one group; the group's files are named after those values joined by '`_`'. For example, with `sampleRepGroupBy: [tech, cellLine]` and the test sample annotation file ([`config/sample_annotations.tsv`](../config/sample_annotations.tsv)):
+Samples-specific TMs can be further merged across samples according to config variable `sampleRepGroupBy`. Samples with identical values in all `sampleRepGroupBy` columns form one group; the group's files are named after those values joined by '`_`'. For example, with `sampleRepGroupBy: [tech, cellLine]` and the test sample annotation file ([`resources/test-data/sample_annotations.tsv`](../resources/test-data/sample_annotations.tsv)):
 
 - sample `ont_HpreCap_0+_30PE2HG01928Q701Rep1` (`tech` = `ONT`, `cellLine` = `PE2HG01928`) produces group `ONT_PE2HG01928`, _e.g._ `ONT_PE2HG01928.min2reads.splicing_status-all.endSupport-all.gff.gz`.
 
 - samples sharing the same `tech` and `cellLine` would be merged into the same group file.
 
-Groups with a single sample are produced too (identical in content to the input sample-specific TM file). If none of the `sampleRepGroupBy` columns is present in the sample annotation file, no grouped files are produced.
+TMs are merged with tmerge using config variables `exonOverhangTolerance` and `tmergeEndFuzz`; the minimum read support is 1 for groups of one sample and 2 for larger groups (`minimumTmergeReadSupport` is already applied per sample). Groups with a single sample are produced too. If none of the `sampleRepGroupBy` columns is present in the sample annotation file, no grouped files are produced.
 
 ## Summary statistics plots
 
@@ -322,7 +326,7 @@ Groups with a single sample are produced too (identical in content to the input 
 
 Controlled by config variable '`produceStatPlots`': boolean. If `True`, multiple statistics plots (PNG, PDF and SVG) will be output inside the output directory, one set per sample: `./output/plots/<statistic>/<sample_name>.<...>`. The underlying per-sample tables are in `./output/statsFiles/tmp/`, and tables aggregating all samples (first column `sample_name`) in `./output/statsFiles/all.*`.
 
-If config variable `GROUP_PLOTS` is `True`, the plots based on the aggregated tables (all except read length and the DHS/CAGE Venn diagrams) are also made per group of samples, with one facet per sample: `./output/plots/<statistic>/grouped/<group>.<...>`. Groups are formed by the sample annotation columns listed in config variable `plotGroupBy`, and named after their values joined by '`_`' ('`.`', '`/`' and spaces replaced by '`-`'); samples with an empty value in one of these columns are left out of grouped plots. For example, with `plotGroupBy: [techname, capDesign, sizeFrac]` and [`config/sample_annotations_original_coding.tsv`](../config/sample_annotations_original_coding.tsv), both test samples are plotted together in `./output/plots/<statistic>/grouped/ont_HpreCap_0+.<...>`, as the former `bySampleRep` plots.
+If config variable `GROUP_PLOTS` is `True`, the plots based on the aggregated tables (all except read length and the DHS/CAGE Venn diagrams) are also made per group of samples, with one facet per sample: `./output/plots/<statistic>/grouped/<group>.<...>`. Groups are formed by the sample annotation columns listed in config variable `plotGroupBy`, and named after their values joined by '`_`' ('`.`', '`/`' and spaces replaced by '`-`'); samples with an empty value in one of these columns are left out of grouped plots. For example, with `plotGroupBy: [tech]` and the test sample annotation file, both test samples are plotted together in `./output/plots/<statistic>/grouped/ONT.<...>`.
 
 **_(incomplete section)_**
 

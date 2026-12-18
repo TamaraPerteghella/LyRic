@@ -68,23 +68,20 @@ END{{
     if(bad) exit 1
     for(i=1; i<=n; i++) if(name[i] in sq) print sq[name[i]]
     for(i=1; i<=m; i++) print other[i]
-}}' {input.genome} {TMPDIR}/$uuid.header > {TMPDIR}/$uuid.sam
-
-cp {TMPDIR}/$uuid.sam {TMPDIR}/$uuid.secondary.sam
+}}' {input.genome} {TMPDIR}/$uuid.header > {TMPDIR}/$uuid.sortedHeader
 
 echoerr "Creating/sorting BAM"
-# keep primary alignments only: remove secondary, unmapped and supplementary alignments
-samtools view -F 256 -F4 -F 2048 {input.bam} >> {TMPDIR}/$uuid.sam
-# secondary, then supplementary (non-secondary) alignments
-samtools view -f 256 {input.bam} >> {TMPDIR}/$uuid.secondary.sam
-samtools view -f 2048 -F 256 {input.bam} >> {TMPDIR}/$uuid.secondary.sam
-
+# the reordered header and the alignments (as SAM text, so that they follow the new sequence order)
+# are streamed into samtools sort: no intermediate SAM file is written.
 # -m is per thread: share 75% of the job's memory between threads, the rest is for overhead
-cat {TMPDIR}/$uuid.sam | samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
-cat {TMPDIR}/$uuid.secondary.sam | samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut.secondary
-rm {TMPDIR}/$uuid.sam {TMPDIR}/$uuid.secondary.sam {TMPDIR}/$uuid.header
+# keep primary alignments only: remove secondary, unmapped and supplementary alignments
+{{ cat {TMPDIR}/$uuid.sortedHeader; samtools view -F 256 -F4 -F 2048 {input.bam}; }} \
+| samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut
+# secondary, then supplementary (non-secondary) alignments
+{{ cat {TMPDIR}/$uuid.sortedHeader; samtools view -f 256 {input.bam}; samtools view -f 2048 -F 256 {input.bam}; }} \
+| samtools sort -T {TMPDIR}  --threads {threads}  -m $(( {resources.mem_mb} * 3 / 4 / {threads} ))M - > {TMPDIR}/$uuidTmpOut.secondary
+rm {TMPDIR}/$uuid.sortedHeader {TMPDIR}/$uuid.header
 echoerr "Done creating/sorting BAM"
-#sleep 200s
 samtools index {TMPDIR}/$uuidTmpOut
 samtools index {TMPDIR}/$uuidTmpOut.secondary
 

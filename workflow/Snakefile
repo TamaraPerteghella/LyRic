@@ -59,7 +59,6 @@ require_config_keys(
     [
         "GENOMESDIR",
         "SAMPLE_ANNOT",
-        "sampleRepGroupBy",
         "PROJECT_NAME",
         "minimumTmergeReadSupport",
         "exonOverhangTolerance",
@@ -120,6 +119,8 @@ MINIMUM_TMERGE_READ_SUPPORT = config["minimumTmergeReadSupport"]
 READFILTERS = ["HiSS", "noFilt"]
 # for tmerge:
 ExonOverhangTolerance = config["exonOverhangTolerance"]
+# end fuzziness tolerated when computing read support; defaults to exonOverhangTolerance:
+TmergeEndFuzz = config.get("tmergeEndFuzz", ExonOverhangTolerance)
 
 SIRVpresent = None
 try:
@@ -206,19 +207,14 @@ SAMPLES = sorted(sampleAnnot["sample_name"])
 GENOMES = set(sampleAnnot["genome"])
 
 
-# no underscores allowed in wildcards, to avoid greedy matching since we use them as separators:
+# restrict wildcards to their known values, to avoid ambiguous matching of file names:
 wildcard_constraints:
     sample="|".join(re.escape(s) for s in SAMPLES),
     genome="|".join(re.escape(g) for g in GENOMES),
-    capDesign="[^_/]+",
-    sizeFrac="[^_/]+",
-    techname="[^_/]+",
-    sampleRep="[^_/]+",
     minReadSupport="|".join(MINIMUM_TMERGE_READ_SUPPORT),
     endSupport="|".join(ENDSUPPORTcategories),
     splicedStatus="|".join(TMSPLICEDSTATUScategories),
     filt="|".join(READFILTERS),
-    sample_name="[^/]+",
 
 
 ##########################################################################

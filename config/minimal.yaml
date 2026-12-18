@@ -1,0 +1,16 @@
+# LyRic minimal config: required parameters only.
+# Produces the transcript model (TM) GTF files; no plots, HTML table or track hub.
+# See config/full.yaml for every optional parameter.
+
+# sample sheet (one row per long-read FASTQ/BAM file)
+SAMPLE_ANNOT: resources/test-data/sample_annotations.tsv
+# directory holding <genome>.fa.gz for each value of the sample sheet's 'genome' column
+GENOMESDIR: resources/test-data/fasta/
+# short project identifier, used in TM locus IDs and job names
+PROJECT_NAME: Lyric-testRestricted
+
+# tmerge: minimum number(s) of reads supporting a TM (one output set per value)
+minimumTmergeReadSupport:
+  - "2"
+# tmerge: max. terminal exon overhang (nt) allowed into another read's intron
+exonOverhangTolerance: "8"
